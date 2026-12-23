@@ -9,4 +9,7 @@
     <files-path
         name="folio_docs"
         path="folio_docs/" />
+    <external-files-path
+        name="domex_updates"
+        path="Download/" />
 </paths>

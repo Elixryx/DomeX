@@ -1,24 +1,38 @@
 package com.example
 
+import android.Manifest
 import android.app.Activity
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Build
@@ -28,7 +42,9 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -37,6 +53,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,13 +67,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -99,6 +119,28 @@ private enum class DomeXTab(
 
 class MainActivity : ComponentActivity() {
     private val incomingDocumentUri = MutableStateFlow<Uri?>(null)
+    private val pendingUpdateInfo = MutableStateFlow<UpdateInfo?>(null)
+    private var activeUpdateDownloadId: Long = -1L
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                UpdateChecker.checkForUpdateAndNotify(applicationContext)
+            }
+        }
+    }
+
+    private val updateDownloadReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+            val completedId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            if (completedId == -1L || completedId != activeUpdateDownloadId) return
+            activeUpdateDownloadId = -1L
+            installDownloadedUpdate(completedId)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,13 +151,39 @@ class MainActivity : ComponentActivity() {
         // Step 1: Configure App Check before Compose UI, ViewModels, or Firebase AI calls
         configureAppCheck(this, intent)
 
+        UpdateChecker.ensureNotificationChannel(applicationContext)
+        ContextCompat.registerReceiver(
+            this,
+            updateDownloadReceiver,
+            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+
         handleDocumentIntent(intent)
+        handleUpdateIntent(intent)
+
+        // Request notification permission on Android 13+ on first start if not granted
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        // Background GitHub Releases update check once per app start (non-blocking)
+        if (savedInstanceState == null) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                UpdateChecker.checkForUpdateAndNotify(applicationContext)
+            }
+        }
 
         enableEdgeToEdge()
         setContent {
             DomeXApp(
                 incomingUriFlow = incomingDocumentUri,
                 onConsumeIncomingUri = { incomingDocumentUri.value = null },
+                pendingUpdateFlow = pendingUpdateInfo,
+                onDismissUpdate = { pendingUpdateInfo.value = null },
+                onStartUpdate = ::startUpdateOrRequestPermission,
             )
         }
     }
@@ -124,6 +192,16 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleDocumentIntent(intent)
+        handleUpdateIntent(intent)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try {
+            unregisterReceiver(updateDownloadReceiver)
+        } catch (_: IllegalArgumentException) {
+            // Receiver already unregistered
+        }
     }
 
     private fun handleDocumentIntent(intent: Intent?) {
@@ -142,12 +220,119 @@ class MainActivity : ComponentActivity() {
             incomingDocumentUri.value = uri
         }
     }
+
+    private fun handleUpdateIntent(intent: Intent?) {
+        if (intent == null) return
+        val shouldShow = intent.getBooleanExtra(UpdateChecker.EXTRA_SHOW_UPDATE_DIALOG, false)
+        if (!shouldShow) return
+        val version = intent.getStringExtra(UpdateChecker.EXTRA_UPDATE_VERSION).orEmpty().trim()
+        val changelog = intent.getStringExtra(UpdateChecker.EXTRA_UPDATE_CHANGELOG).orEmpty().trim()
+            .ifBlank { "A newer version of DomeX is ready to install." }
+        val apkUrl = intent.getStringExtra(UpdateChecker.EXTRA_UPDATE_APK_URL).orEmpty().trim()
+        if (version.isNotBlank() && UpdateChecker.isTrustedUpdateUrl(apkUrl)) {
+            pendingUpdateInfo.value = UpdateInfo(
+                version = version,
+                changelog = changelog,
+                apkUrl = apkUrl,
+            )
+        }
+        intent.removeExtra(UpdateChecker.EXTRA_SHOW_UPDATE_DIALOG)
+    }
+
+    private fun startUpdateOrRequestPermission(info: UpdateInfo) {
+        if (!UpdateChecker.isTrustedUpdateUrl(info.apkUrl)) {
+            Toast.makeText(this, "Invalid update download URL.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName"),
+            )
+            startActivity(settingsIntent)
+            Toast.makeText(this, "Allow DomeX to install updates, then tap Update Now again.", Toast.LENGTH_LONG).show()
+            return
+        }
+        enqueueUpdateDownload(info)
+    }
+
+    private fun enqueueUpdateDownload(info: UpdateInfo) {
+        try {
+            val downloadsDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: run {
+                    Toast.makeText(this, "Downloads directory unavailable.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+            downloadsDir.mkdirs()
+            val targetFile = File(downloadsDir, UPDATE_APK_FILE_NAME)
+            if (targetFile.exists()) {
+                targetFile.delete()
+            }
+
+            val downloadManager = getSystemService(DownloadManager::class.java)
+                ?: run {
+                    Toast.makeText(this, "DownloadManager unavailable.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+            val request = DownloadManager.Request(Uri.parse(info.apkUrl))
+                .setTitle("DomeX ${info.version}")
+                .setDescription("Downloading DomeX update…")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, UPDATE_APK_FILE_NAME)
+
+            activeUpdateDownloadId = downloadManager.enqueue(request)
+            pendingUpdateInfo.value = null
+            Toast.makeText(this, "Downloading DomeX ${info.version}…", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not start update download: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun installDownloadedUpdate(downloadId: Long) {
+        val downloadManager = getSystemService(DownloadManager::class.java) ?: return
+        val query = DownloadManager.Query().setFilterById(downloadId)
+        val success = downloadManager.query(query)?.use { cursor ->
+            cursor.moveToFirst() &&
+                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
+        } ?: false
+        if (!success) {
+            Toast.makeText(this, "Update download failed.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val downloadsDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
+        val apkFile = File(downloadsDir, UPDATE_APK_FILE_NAME)
+        val canonicalBase = downloadsDir.canonicalPath + File.separator
+        if (!apkFile.exists() || !apkFile.canonicalPath.startsWith(canonicalBase)) {
+            Toast.makeText(this, "Downloaded update file not found.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        try {
+            val apkUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(installIntent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Unable to launch installer: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    companion object {
+        private const val UPDATE_APK_FILE_NAME = "DomeX-update.apk"
+    }
 }
 
 @Composable
 private fun DomeXApp(
     incomingUriFlow: MutableStateFlow<Uri?>,
     onConsumeIncomingUri: () -> Unit,
+    pendingUpdateFlow: MutableStateFlow<UpdateInfo?>,
+    onDismissUpdate: () -> Unit,
+    onStartUpdate: (UpdateInfo) -> Unit,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -189,6 +374,7 @@ private fun DomeXApp(
     val compareDocB by viewModel.compareDocB.collectAsStateWithLifecycle()
     val compareAiState by viewModel.compareAiState.collectAsStateWithLifecycle()
     val incomingUri by incomingUriFlow.collectAsStateWithLifecycle()
+    val pendingUpdate by pendingUpdateFlow.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(DomeXTab.LIBRARY) }
     var inReader by rememberSaveable { mutableStateOf(false) }
@@ -647,6 +833,46 @@ private fun DomeXApp(
                     )
                 }
             }
+        }
+
+        pendingUpdate?.let { info ->
+            AlertDialog(
+                onDismissRequest = onDismissUpdate,
+                title = { Text("New Update Available") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Version ${info.version}",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                            text = info.changelog,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { onStartUpdate(info) },
+                        modifier = Modifier.testTag("update_now_button"),
+                    ) {
+                        Text("Update Now")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = onDismissUpdate,
+                        modifier = Modifier.testTag("update_later_button"),
+                    ) {
+                        Text("Later")
+                    }
+                },
+            )
         }
     }
 }
