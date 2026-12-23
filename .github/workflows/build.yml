@@ -15,23 +15,20 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - run: chmod +x gradlew      
-      - name: Create debug keystore
-        run: |
-          keytool -genkeypair -v \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-      - name: Build APK
-        run: ./gradlew assembleDebug --no-daemon
+      - run: chmod +x gradlew
+
+      - name: Decode Keystore
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > domex-release.jks
+
+      - name: Build Release APK
+        run: ./gradlew assembleRelease
         env:
-          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096M"
+          KEYSTORE_PATH: ${{ github.workspace }}/domex-release.jks
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
       - uses: actions/upload-artifact@v4
         with:
-          name: DomeX-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: DomeX-release-apk
+          path: app/build/outputs/apk/release/*.apk
