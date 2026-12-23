@@ -1,4 +1,4 @@
-    name: Build DomeX APK
+name: Build DomeX APK
 
 on:
   push:
