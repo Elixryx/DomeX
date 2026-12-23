@@ -1,0 +1,6 @@
+{
+  "name": "DomeX",
+  "description": "Universal document reader and all-in-one PDF toolkit with no-login local storage, AES-256 file lock and vault, biometric app lock, OCR, AI summaries, translation, cited Q&A, and TTS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
