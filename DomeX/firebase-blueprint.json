@@ -1,0 +1,135 @@
+{
+  "entities": {
+    "UserPreferences": {
+      "title": "User Preferences",
+      "description": "Per-user reading, accessibility, TTS, and cloud AI consent preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Optional user display name." },
+        "readingTheme": {
+          "type": "string",
+          "enum": ["EDITORIAL", "SEPIA", "MIDNIGHT", "HIGH_CONTRAST"],
+          "description": "Active reading surface theme."
+        },
+        "readerFont": {
+          "type": "string",
+          "enum": ["SANS", "SERIF", "DYSLEXIA", "MONO"],
+          "description": "Active reading font family."
+        },
+        "fontSizeSp": { "type": "integer", "description": "Reader font size in sp (12..30)." },
+        "lineSpacingPct": { "type": "integer", "description": "Line spacing percentage (120..220)." },
+        "ttsSpeedPct": { "type": "integer", "description": "TTS playback speed percentage (50..200)." },
+        "ttsLanguage": { "type": "string", "description": "Preferred TTS locale tag." },
+        "cloudAiConsent": { "type": "boolean", "description": "Explicit user consent for cloud AI analysis." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "readingTheme", "readerFont", "fontSizeSp", "lineSpacingPct", "ttsSpeedPct", "ttsLanguage", "cloudAiConsent", "createdAt", "updatedAt"]
+    },
+    "DocumentRecord": {
+      "title": "Document Record",
+      "description": "Metadata, reading progress, and AI artifacts for an imported document.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Document display title." },
+        "fileName": { "type": "string", "description": "Original source filename." },
+        "format": {
+          "type": "string",
+          "enum": ["PDF", "DOCX", "DOC", "TXT", "RTF", "ODT", "XLSX", "CSV", "PPTX", "EPUB", "HTML", "MD", "JSON", "XML", "IMAGE", "UNKNOWN"]
+        },
+        "mimeType": { "type": "string" },
+        "sizeBytes": { "type": "integer" },
+        "pageCount": { "type": "integer" },
+        "sectionCount": { "type": "integer" },
+        "wordCount": { "type": "integer" },
+        "localFileName": { "type": "string" },
+        "readingProgressPct": { "type": "integer" },
+        "lastSectionIndex": { "type": "integer" },
+        "lastPageIndex": { "type": "integer" },
+        "favorite": { "type": "boolean" },
+        "encrypted": { "type": "boolean" },
+        "summaryShort": { "type": "string" },
+        "summaryMedium": { "type": "string" },
+        "summaryDetailed": { "type": "string" },
+        "extractedEntities": { "type": "array" },
+        "tags": { "type": "array" },
+        "excerpt": { "type": "string" },
+        "author": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "fileName", "format", "mimeType", "sizeBytes", "pageCount", "sectionCount", "wordCount", "localFileName", "readingProgressPct", "lastSectionIndex", "lastPageIndex", "favorite", "encrypted", "createdAt", "updatedAt"]
+    },
+    "Annotation": {
+      "title": "Document Annotation",
+      "description": "Highlight, margin note, or bookmark on a document section or page.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "docId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["HIGHLIGHT", "NOTE", "BOOKMARK"] },
+        "selectedText": { "type": "string" },
+        "noteText": { "type": "string" },
+        "colorHex": { "type": "string" },
+        "sectionIndex": { "type": "integer" },
+        "pageNumber": { "type": "integer" },
+        "authorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "docId", "kind", "selectedText", "colorHex", "sectionIndex", "pageNumber", "createdAt", "updatedAt"]
+    },
+    "QaMessage": {
+      "title": "Q&A Message",
+      "description": "Context-aware question or cited assistant answer for a document.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "docId": { "type": "string" },
+        "role": { "type": "string", "enum": ["USER", "ASSISTANT"] },
+        "content": { "type": "string" },
+        "citations": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "docId", "role", "content", "createdAt"]
+    },
+    "DocumentVersion": {
+      "title": "Document Version",
+      "description": "Immutable snapshot entry for AI summaries, translations, OCR runs, or annotation exports.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "docId": { "type": "string" },
+        "label": { "type": "string" },
+        "snapshotKind": { "type": "string", "enum": ["SUMMARY", "TRANSLATION", "ANNOTATION_EXPORT", "OCR"] },
+        "previewText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "docId", "label", "snapshotKind", "previewText", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "User reading preferences and profile."
+    },
+    "/users/{userId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "User document library metadata, progress, and cached summaries."
+    },
+    "/users/{userId}/documents/{docId}/annotations/{annotationId}": {
+      "schema": { "$ref": "#/entities/Annotation" },
+      "description": "Highlights, notes, and bookmarks for a document."
+    },
+    "/users/{userId}/documents/{docId}/qa_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/QaMessage" },
+      "description": "Context-aware Q&A conversation history with section citations."
+    },
+    "/users/{userId}/documents/{docId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/DocumentVersion" },
+      "description": "Version history snapshots for document insights and exports."
+    }
+  }
+}
