@@ -22,6 +22,9 @@ data class ImportedFileMeta(
 )
 
 class LocalDocumentStore(private val context: Context) {
+    val appContext: Context
+        get() = context.applicationContext
+
     private val docsDir: File
         get() = File(context.applicationContext.filesDir, "folio_docs").apply { mkdirs() }
 
@@ -31,13 +34,23 @@ class LocalDocumentStore(private val context: Context) {
     private val tempDir: File
         get() = File(context.applicationContext.cacheDir, "domex_temp").apply { mkdirs() }
 
-    fun getLocalFile(localFileName: String): File = File(docsDir, localFileName)
+    fun isExternalPath(localFileName: String): Boolean = localFileName.startsWith("/")
+
+    fun getLocalFile(localFileName: String): File =
+        if (isExternalPath(localFileName)) File(localFileName) else File(docsDir, localFileName)
 
     fun createOutputFile(extension: String): Pair<String, File> {
         val cleanExt = extension.lowercase().filter { it.isLetterOrDigit() }.ifBlank { "pdf" }
         val localFileName = "${UUID.randomUUID()}.$cleanExt"
         return localFileName to File(docsDir, localFileName)
     }
+
+    suspend fun copyFileToPrivateStore(sourceFile: File, fallbackExt: String): Pair<String, File> =
+        withContext(Dispatchers.IO) {
+            val (name, dest) = createOutputFile(sourceFile.extension.ifBlank { fallbackExt })
+            sourceFile.copyTo(dest, overwrite = true)
+            name to dest
+        }
 
     fun createTempDecryptedFile(extension: String): File {
         val cleanExt = extension.lowercase().filter { it.isLetterOrDigit() }.ifBlank { "bin" }
@@ -55,19 +68,28 @@ class LocalDocumentStore(private val context: Context) {
             tempDir.listFiles()?.let { addAll(it) }
         }
 
+    private fun ocrCacheKey(localFileName: String): String =
+        if (isExternalPath(localFileName)) {
+            "ext_${localFileName.hashCode().toUInt().toString(16)}.md"
+        } else {
+            "$localFileName.md"
+        }
+
     fun readOcrCache(localFileName: String): String? {
-        val file = File(ocrCacheDir, "$localFileName.md")
+        val file = File(ocrCacheDir, ocrCacheKey(localFileName))
         return if (file.exists()) file.readText() else null
     }
 
     fun writeOcrCache(localFileName: String, markdownText: String) {
-        val file = File(ocrCacheDir, "$localFileName.md")
+        val file = File(ocrCacheDir, ocrCacheKey(localFileName))
         file.writeText(markdownText)
     }
 
     fun deleteLocalFile(localFileName: String) {
-        File(docsDir, localFileName).delete()
-        File(ocrCacheDir, "$localFileName.md").delete()
+        if (!isExternalPath(localFileName)) {
+            File(docsDir, localFileName).delete()
+        }
+        File(ocrCacheDir, ocrCacheKey(localFileName)).delete()
     }
 
     suspend fun importFromUri(uri: Uri): ImportedFileMeta = withContext(Dispatchers.IO) {

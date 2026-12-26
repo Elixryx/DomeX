@@ -22,17 +22,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,10 +50,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.R
+import com.example.data.cloud.GoogleAccountState
 import com.example.data.model.ReaderFont
 import com.example.data.model.ReadingTheme
 import com.example.data.model.UserPreferences
+import com.example.ui.components.LimeFilterChip
+import com.example.ui.components.MonoMetaLabel
+import com.example.ui.components.SplitHeadline
+import com.example.ui.components.formatFileSize
+import com.example.ui.components.glassCardColor
+import com.example.ui.components.highlightTintBackground
 import com.example.ui.theme.colorSchemeFor
 import com.example.ui.theme.fontFamilyFor
 import kotlin.math.roundToInt
@@ -62,7 +78,15 @@ private val TTS_LOCALES = listOf(
 fun SettingsScreen(
     prefs: UserPreferences,
     isDefaultReader: Boolean,
+    hasAllFilesAccess: Boolean,
+    googleAccountState: GoogleAccountState,
     onSetDefaultReader: () -> Unit,
+    onRequestAllFilesAccess: () -> Unit,
+    onGoogleSignIn: () -> Unit,
+    onGoogleSignOut: () -> Unit,
+    onToggleDriveAutoBackup: (Boolean) -> Unit,
+    onBackupAllToDrive: () -> Unit,
+    onRestoreFromDrive: () -> Unit,
     onThemeChange: (ReadingTheme) -> Unit,
     onFontChange: (ReaderFont) -> Unit,
     onFontSizeChange: (Long) -> Unit,
@@ -84,20 +108,23 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                Column {
-                    Text("Settings", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold))
-                    Text(
-                        text = "Reading comfort, speech, privacy, and default app preferences.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SplitHeadline(
+                        prefix = "Set",
+                        accent = "tings",
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                    MonoMetaLabel(
+                        text = "READING COMFORT · SPEECH · PRIVACY",
                     )
                 }
             }
 
             item {
                 Surface(
-                    color = if (isDefaultReader) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(18.dp),
+                    color = if (isDefaultReader) glassCardColor(0.80f) else highlightTintBackground(),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -124,7 +151,7 @@ fun SettingsScreen(
                         if (!isDefaultReader) {
                             Button(
                                 onClick = onSetDefaultReader,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.testTag("settings_set_default_button"),
                             ) {
                                 Text("Set")
@@ -135,34 +162,41 @@ fun SettingsScreen(
             }
 
             item {
-                // Live Typography Preview
+                // Live Typography Preview styled as HTML highlight-tint excerpt card
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(20.dp),
+                    color = glassCardColor(0.78f),
+                    shape = RoundedCornerShape(28.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MonoMetaLabel(
                             text = "LIVE READER PREVIEW",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.secondary,
                         )
-                        Text(
-                            text = "Clear typography reduces visual fatigue and makes long technical specifications effortless to scan, annotate, and listen to.",
-                            fontFamily = fontFamilyFor(prefs.fontEnum),
-                            fontSize = prefs.fontSizeSp.toFloat().sp,
-                            lineHeight = (prefs.fontSizeSp * prefs.lineSpacingPct / 100f).sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                        Surface(
+                            color = highlightTintBackground(),
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Text(
+                                text = "Clear typography reduces visual fatigue and makes long technical specifications effortless to scan, annotate, and listen to.",
+                                fontFamily = fontFamilyFor(prefs.fontEnum),
+                                fontSize = prefs.fontSizeSp.toFloat().sp,
+                                lineHeight = (prefs.fontSizeSp * prefs.lineSpacingPct / 100f).sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(14.dp),
+                            )
+                        }
                     }
                 }
             }
 
             item {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(20.dp),
+                    color = glassCardColor(0.78f),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -263,13 +297,14 @@ fun SettingsScreen(
 
             item {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(20.dp),
+                    color = glassCardColor(0.78f),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                             Text("Text-to-Speech", style = MaterialTheme.typography.titleLarge)
                         }
                         Text("Speed: ${String.format("%.2fx", prefs.ttsSpeedPct / 100f)}", style = MaterialTheme.typography.titleMedium)
@@ -280,10 +315,10 @@ fun SettingsScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TTS_LOCALES.take(4).forEach { (tag, label) ->
-                                FilterChip(
+                                LimeFilterChip(
+                                    label = label,
                                     selected = prefs.ttsLanguage == tag,
                                     onClick = { onTtsLanguageChange(tag) },
-                                    label = { Text(label) },
                                 )
                             }
                         }
@@ -293,8 +328,9 @@ fun SettingsScreen(
 
             item {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(20.dp),
+                    color = glassCardColor(0.78f),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -322,8 +358,9 @@ fun SettingsScreen(
 
             item {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(20.dp),
+                    color = glassCardColor(0.78f),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -331,20 +368,202 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                        Icon(
+                            imageVector = if (hasAllFilesAccess) Icons.Rounded.CheckCircle else Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            tint = if (hasAllFilesAccess) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        )
                         Column(Modifier.weight(1f)) {
-                            Text("Local-First Storage Active", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "No login required. Documents, annotations, PDF tools, and encrypted Vault items remain in DomeX app-private storage on this device.",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = if (hasAllFilesAccess) "Device Storage Connected" else "Device Storage Access",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = if (hasAllFilesAccess) {
+                                    "Folders are auto-detected and read directly from your own device storage with no duplicate copies."
+                                } else {
+                                    "Allow access to auto-detect and load document folders straight from your device storage."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        if (!hasAllFilesAccess) {
+                            Button(
+                                onClick = onRequestAllFilesAccess,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.testTag("settings_storage_access_button"),
+                            ) {
+                                Text("Allow")
+                            }
                         }
                     }
                 }
             }
 
-            item { Spacer(Modifier.height(24.dp)) }
+            item {
+                Surface(
+                    color = glassCardColor(0.78f),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (googleAccountState.driveConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudUpload,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text("Google Drive Storage", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = if (googleAccountState.signedIn) {
+                                        googleAccountState.email.ifBlank { googleAccountState.displayName }
+                                    } else {
+                                        "Optional: sign in with Google to safely store & back up documents in your own Google Drive space."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        if (!googleAccountState.signedIn) {
+                            Button(
+                                onClick = onGoogleSignIn,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_google_signin_button"),
+                            ) {
+                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Sign in with Google")
+                            }
+                        } else {
+                            if (googleAccountState.storageLimitBytes > 0L) {
+                                val pct = (googleAccountState.storageUsedBytes.toFloat() / googleAccountState.storageLimitBytes.toFloat()).coerceIn(0f, 1f)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MonoMetaLabel(
+                                        text = "DRIVE SPACE: ${formatFileSize(googleAccountState.storageUsedBytes)} / ${formatFileSize(googleAccountState.storageLimitBytes)}",
+                                        color = MaterialTheme.colorScheme.secondary,
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { pct },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(6.dp)),
+                                    )
+                                }
+                            }
+
+                            if (!googleAccountState.statusText.isNullOrBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (googleAccountState.backupBusy) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                    }
+                                    Text(
+                                        text = googleAccountState.statusText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Auto-backup to Drive", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = "Saves new unencrypted documents inside \"DomeX Documents\"",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = googleAccountState.autoBackupEnabled,
+                                    onCheckedChange = onToggleDriveAutoBackup,
+                                    modifier = Modifier.testTag("drive_auto_backup_switch"),
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = onBackupAllToDrive,
+                                    enabled = !googleAccountState.backupBusy,
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("drive_backup_now_button"),
+                                ) {
+                                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Backup Now")
+                                }
+                                OutlinedButton(
+                                    onClick = onRestoreFromDrive,
+                                    enabled = !googleAccountState.backupBusy,
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("drive_restore_button"),
+                                ) {
+                                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Restore")
+                                }
+                            }
+
+                            TextButton(
+                                onClick = onGoogleSignOut,
+                                modifier = Modifier
+                                    .align(Alignment.End)
+                                    .testTag("settings_google_signout_button"),
+                            ) {
+                                Icon(Icons.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Sign Out")
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    MonoMetaLabel(
+                        text = "VERSION ${BuildConfig.VERSION_NAME}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Elixryx",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+            }
         }
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Translate
@@ -38,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +75,11 @@ import com.example.data.model.QaMessage
 import com.example.data.model.QaRole
 import com.example.data.model.ReaderFont
 import com.example.data.model.ReadingTheme
+import com.example.ui.components.LimeFilterChip
+import com.example.ui.components.MonoMetaLabel
+import com.example.ui.components.SplitHeadline
+import com.example.ui.components.glassCardColor
+import com.example.ui.components.highlightTintBackground
 import com.example.data.model.SummaryLength
 import com.example.data.model.UserPreferences
 import com.example.ui.AiTaskState
@@ -104,6 +111,7 @@ fun InsightsSheet(
     onExtractEntities: () -> Unit,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var noteFilter by remember { mutableIntStateOf(0) } // 0=All, 1=With Notes, 2=Bookmarks
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -166,67 +174,175 @@ fun InsightsSheet(
                         }
                     }
                 }
-                1 -> LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (annotations.isEmpty()) {
-                        item {
-                            Text(
-                                text = "Tap any paragraph in the reader to highlight, add a note, or drop a bookmark.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                1 -> {
+                    val filteredNotes = remember(annotations, noteFilter) {
+                        when (noteFilter) {
+                            1 -> annotations.filter { !it.noteText.isNullOrBlank() }
+                            2 -> annotations.filter { it.kindEnum == AnnotationKind.BOOKMARK }
+                            else -> annotations
                         }
-                    } else {
-                        items(annotations, key = { it.id }) { ann ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onJumpToSection(ann.sectionIndex.toInt())
-                                        onDismiss()
-                                    },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .padding(top = 4.dp)
-                                            .clip(CircleShape)
-                                            .background(parseHexColor(ann.colorHex)),
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    SplitHeadline(
+                                        prefix = "High",
+                                        accent = "lights",
+                                        style = MaterialTheme.typography.headlineLarge,
                                     )
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(
-                                            text = "${ann.kindEnum.label} · Sec ${ann.sectionIndex + 1}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
+                                    MonoMetaLabel(
+                                        text = "${annotations.size} SAVED EXCERPT${if (annotations.size == 1) "" else "S"}",
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    LimeFilterChip("All", noteFilter == 0, { noteFilter = 0 })
+                                    LimeFilterChip("With Notes", noteFilter == 1, { noteFilter = 1 })
+                                    LimeFilterChip("Bookmarks", noteFilter == 2, { noteFilter = 2 })
+                                }
+                            }
+                        }
+                        if (filteredNotes.isEmpty()) {
+                            item {
+                                Surface(
+                                    color = glassCardColor(0.76f),
+                                    shape = RoundedCornerShape(24.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = if (annotations.isEmpty()) {
+                                            "Tap any paragraph in the reader to highlight, add a note, or drop a bookmark."
+                                        } else {
+                                            "No highlights match this filter."
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(18.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            items(filteredNotes, key = { it.id }) { ann ->
+                                val isBookmark = ann.kindEnum == AnnotationKind.BOOKMARK
+                                Surface(
+                                    color = glassCardColor(0.80f),
+                                    shape = RoundedCornerShape(24.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onJumpToSection(ann.sectionIndex.toInt())
+                                            onDismiss()
+                                        },
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(10.dp)
+                                                        .clip(CircleShape)
+                                                        .background(parseHexColor(ann.colorHex)),
+                                                )
+                                                Text(
+                                                    text = ann.kindEnum.label,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            MonoMetaLabel(
+                                                text = "P. ${ann.pageNumber.toString().padStart(2, '0')}",
+                                                color = if (isBookmark) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                                            )
+                                            IconButton(onClick = { onDeleteAnnotation(ann.id) }) {
+                                                Icon(
+                                                    Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete annotation",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+
                                         if (ann.selectedText.isNotBlank()) {
-                                            Text(
-                                                text = ann.selectedText,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                maxLines = 3,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Surface(
+                                                color = if (isBookmark) {
+                                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                                } else {
+                                                    highlightTintBackground()
+                                                },
+                                                shape = RoundedCornerShape(16.dp),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Text(
+                                                    text = "“${ann.selectedText.trim()}”",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 4,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(12.dp),
+                                                )
+                                            }
                                         }
+
                                         if (!ann.noteText.isNullOrBlank()) {
+                                            Row(
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.EditNote,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Text(
+                                                    text = ann.noteText,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+
+                                        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            MonoMetaLabel(
+                                                text = if (isBookmark) "Bookmarked" else "Sec ${ann.sectionIndex + 1}",
+                                            )
                                             Text(
-                                                text = "Note: ${ann.noteText}",
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                text = "Jump to Page",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.secondary,
                                             )
                                         }
-                                    }
-                                    IconButton(onClick = { onDeleteAnnotation(ann.id) }) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete annotation")
                                     }
                                 }
                             }

@@ -8,6 +8,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+// Signature fonts from DomeX HTML design (bundled locally via font-util)
+val DmSansFamily = FontFamily(
+    Font(R.font.dm_sans, FontWeight.Normal),
+    Font(R.font.dm_sans, FontWeight.Medium),
+    Font(R.font.dm_sans, FontWeight.SemiBold),
+    Font(R.font.dm_sans, FontWeight.Bold),
+)
+
+val CommissionerFamily = FontFamily(
+    Font(R.font.commissioner, FontWeight.Normal),
+    Font(R.font.commissioner, FontWeight.Medium),
+    Font(R.font.commissioner, FontWeight.SemiBold),
+)
+
+val DmMonoFamily = FontFamily(
+    Font(R.font.dm_mono, FontWeight.Normal),
+    Font(R.font.dm_mono, FontWeight.Medium),
+    Font(R.font.dm_mono, FontWeight.Bold),
+)
+
+// Reader font families kept intact for user-selectable reading typefaces
 val LoraFontFamily = FontFamily(
     Font(R.font.lora, FontWeight.Normal),
     Font(R.font.lora, FontWeight.Medium),
@@ -37,74 +58,83 @@ val JetBrainsMonoFamily = FontFamily(
 
 val Typography = Typography(
     displayLarge = TextStyle(
-        fontFamily = LoraFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = DmSansFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 36.sp,
         lineHeight = 42.sp,
         letterSpacing = (-0.5).sp,
     ),
     displayMedium = TextStyle(
-        fontFamily = LoraFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = DmSansFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = (-0.25).sp,
+        letterSpacing = (-0.4).sp,
     ),
     headlineLarge = TextStyle(
-        fontFamily = LoraFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = DmSansFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp,
     ),
     headlineMedium = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = DmSansFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp,
     ),
     titleLarge = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = DmSansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp,
+        letterSpacing = (-0.15).sp,
     ),
     titleMedium = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = DmSansFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.1).sp,
     ),
     bodyLarge = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = CommissionerFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 23.sp,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
     ),
     bodyMedium = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = CommissionerFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
-        lineHeight = 20.sp,
+        fontSize = 14.5.sp,
+        lineHeight = 21.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = CommissionerFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
     ),
     labelLarge = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = DmSansFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.1.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
     labelMedium = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = DmSansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.2.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = DmMonoFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.5.sp,
         lineHeight = 15.sp,
         letterSpacing = 0.3.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = JetBrainsMonoFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 10.5.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.4.sp,
     ),
 )

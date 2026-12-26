@@ -89,6 +89,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DocumentFormat
 import com.example.data.model.DocumentRecord
+import com.example.ui.components.MonoMetaLabel
+import com.example.ui.components.SplitHeadline
+import com.example.ui.components.glassCardColor
+import com.example.ui.components.highlightTintBackground
+import com.example.ui.theme.AccentLime
+import com.example.ui.theme.OnAccentLime
 import kotlin.math.roundToInt
 
 private enum class ActiveToolDialog {
@@ -175,11 +181,13 @@ fun ToolsScreen(
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Tools", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold))
-                    Text(
-                        text = "Convert, merge, sign, redact, and compare files privately on your device.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    SplitHeadline(
+                        prefix = "To",
+                        accent = "ols",
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                    MonoMetaLabel(
+                        text = "${organizeTools.size + convertTools.size + editTools.size + 2} LOCAL TOOLS · PRIVATE ON DEVICE",
                     )
                 }
             }
@@ -187,32 +195,32 @@ fun ToolsScreen(
             item {
                 Surface(
                     onClick = onOpenCompare,
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
+                    color = glassCardColor(0.78f),
+                    shape = RoundedCornerShape(24.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("tool_open_compare"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer),
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Description, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
                         }
                         Column(Modifier.weight(1f)) {
                             Text("Compare Two Documents", style = MaterialTheme.typography.titleMedium)
                             Text("Side-by-side diff view with AI summary", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("Open", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                        Text("Open", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.secondary)
                     }
                 }
             }
@@ -237,39 +245,40 @@ fun ToolsScreen(
             }
 
             item {
-                // Fast Images -> PDF Hero Action
+                // Fast Images -> PDF Hero Action in signature obsidian + acid lime style
                 Surface(
                     onClick = onPickImagesForPdf,
-                    color = MaterialTheme.colorScheme.secondary,
-                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFF0D1017),
+                    shape = RoundedCornerShape(28.dp),
+                    border = BorderStroke(1.dp, Color(0xFF32394A)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("tool_images_to_pdf"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primary),
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(AccentLime),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White)
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = OnAccentLime)
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = "Images / Scans → PDF",
                                 style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSecondary,
+                                color = Color(0xFFF5F7FA),
                             )
                             Text(
                                 text = "Pick multiple photos with Android's zero-permission Photo Picker and combine into one PDF.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.85f),
+                                color = Color(0xFFB8C0D0),
                             )
                         }
                     }
@@ -282,12 +291,13 @@ fun ToolsScreen(
 
             item {
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(16.dp),
+                    color = highlightTintBackground(),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Tip: Convert any doc to PDF first", style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Tip: Convert any doc to PDF first", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             text = "Use \"Doc to PDF\" to turn Word, Markdown, HTML, TXT, CSV, or JSON files into PDFs — then merge, watermark, sign, or redact them. Available: ${pdfDocs.size} PDF(s), ${usableDocs.size} total unlocked file(s).",
                             style = MaterialTheme.typography.bodyMedium,
@@ -467,13 +477,13 @@ private fun ToolSection(
                 pair.forEach { spec ->
                     Surface(
                         onClick = { onSelect(spec.dialog) },
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp,
-                        shape = RoundedCornerShape(18.dp),
+                        color = glassCardColor(0.78f),
+                        tonalElevation = 0.dp,
+                        shape = RoundedCornerShape(24.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 96.dp)
+                            .heightIn(min = 104.dp)
                             .testTag("tool_${spec.id}"),
                     ) {
                         Column(

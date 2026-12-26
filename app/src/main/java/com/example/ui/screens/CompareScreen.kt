@@ -43,7 +43,9 @@ import com.example.data.model.DocumentRecord
 import com.example.data.model.ParsedDocument
 import com.example.ui.AiTaskState
 import com.example.ui.components.FormatBadge
+import com.example.ui.components.MonoMetaLabel
 import com.example.ui.components.RichMarkdownText
+import com.example.ui.components.SplitHeadline
 
 @Composable
 fun CompareScreen(
@@ -71,15 +73,13 @@ fun CompareScreen(
                     }
                 }
                 Column {
-                    Text(
-                        text = "Compare Docs",
+                    SplitHeadline(
+                        prefix = "Comp",
+                        accent = "are Docs",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
                     )
-                    Text(
-                        text = "Inspect two documents side by side with AI diff.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    MonoMetaLabel(
+                        text = "SIDE-BY-SIDE DIFF · AI SUMMARY",
                     )
                 }
             }

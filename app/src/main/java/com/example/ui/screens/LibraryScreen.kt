@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -26,16 +25,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -64,9 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -74,14 +76,24 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
+import com.example.data.cloud.GoogleAccountState
 import com.example.data.model.DocumentFormat
 import com.example.data.model.DocumentRecord
 import com.example.data.model.UiState
 import com.example.ui.components.FormatBadge
+import com.example.ui.components.GlassPillButton
+import com.example.ui.components.LimeFilterChip
+import com.example.ui.components.MonoMetaLabel
+import com.example.ui.components.SplitHeadline
 import com.example.ui.components.formatBadgeColor
 import com.example.ui.components.formatFileSize
 import com.example.ui.components.formatReadingTime
+import com.example.ui.components.glassCardColor
+import com.example.ui.components.highlightTintBackground
+import com.example.ui.theme.HomeRustAccent
+import com.example.ui.theme.OnHomeRustAccent
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
 
 private enum class LibraryFilter(val label: String) {
     ALL("All"),
@@ -95,11 +107,16 @@ private enum class LibraryFilter(val label: String) {
 fun LibraryScreen(
     documentsState: UiState<List<DocumentRecord>>,
     importing: Boolean,
+    scanningFolders: Boolean,
+    scanStatusText: String?,
+    hasSavedFolder: Boolean,
+    googleAccountState: GoogleAccountState,
     hasPinSet: Boolean,
     vaultCount: Int,
-    isDefaultReader: Boolean,
-    onRequestDefaultReader: () -> Unit,
     onImportDocs: () -> Unit,
+    onRequestFolderAccess: () -> Unit,
+    onOpenGoogleDrive: () -> Unit,
+    onBackupDocToDrive: (DocumentRecord) -> Unit,
     onScanImageOcr: () -> Unit,
     onOpenDocument: (DocumentRecord) -> Unit,
     onUnlockAndOpenDocument: (DocumentRecord, String) -> Unit,
@@ -114,6 +131,7 @@ fun LibraryScreen(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var selectedFolder by remember { mutableStateOf<String?>(null) }
     var docToLock by remember { mutableStateOf<DocumentRecord?>(null) }
     var docToUnlock by remember { mutableStateOf<DocumentRecord?>(null) }
     var pdfToUnlock by remember { mutableStateOf<DocumentRecord?>(null) }
@@ -124,9 +142,18 @@ fun LibraryScreen(
         (documentsState as? UiState.Success)?.data.orEmpty().filter { !it.inVault }
     }
 
-    val filteredDocs by remember(visibleDocs, searchQuery, activeFilter) {
+    val detectedFolders = remember(visibleDocs) {
+        visibleDocs
+            .groupBy { it.folderName.ifBlank { "General" } }
+            .map { (name, list) -> name to list.size }
+            .sortedByDescending { it.second }
+    }
+
+    val filteredDocs by remember(visibleDocs, searchQuery, activeFilter, selectedFolder) {
         derivedStateOf {
             visibleDocs.filter { doc ->
+                val docFolder = doc.folderName.ifBlank { "General" }
+                val matchesFolder = selectedFolder == null || docFolder == selectedFolder
                 val matchesFilter = when (activeFilter) {
                     LibraryFilter.ALL -> true
                     LibraryFilter.FAVORITES -> doc.favorite
@@ -138,8 +165,9 @@ fun LibraryScreen(
                 val matchesSearch = q.isEmpty() ||
                     doc.title.contains(q, true) ||
                     doc.fileName.contains(q, true) ||
-                    doc.format.contains(q, true)
-                matchesFilter && matchesSearch
+                    doc.format.contains(q, true) ||
+                    docFolder.contains(q, true)
+                matchesFolder && matchesFilter && matchesSearch
             }
         }
     }
@@ -155,57 +183,51 @@ fun LibraryScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Simple, clean branded DomeX header
+            // Branded split-tone glassmorphic header matching DomeX HTML design
             item(key = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_domex_docs_logo),
-                        contentDescription = "DomeX logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                    )
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "DomeX",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground,
+                        SplitHeadline(
+                            prefix = "Dome",
+                            accent = "X",
+                            style = MaterialTheme.typography.headlineLarge,
                         )
-                        Text(
-                            text = "${visibleDocs.size} file${if (visibleDocs.size == 1) "" else "s"} · No login needed",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        MonoMetaLabel(
+                            text = "${visibleDocs.size} FILE${if (visibleDocs.size == 1) "" else "S"} · ${detectedFolders.size} FOLDER${if (detectedFolders.size == 1) "" else "S"}",
                         )
                     }
+                    IconButton(
+                        onClick = onOpenGoogleDrive,
+                        modifier = Modifier.testTag("home_google_drive_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (googleAccountState.driveConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudUpload,
+                            contentDescription = "Google Drive backup",
+                            tint = if (googleAccountState.driveConnected) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    GlassPillButton(
+                        label = if (hasSavedFolder) "Sync" else "Folder",
+                        icon = if (hasSavedFolder) Icons.Rounded.Sync else Icons.Rounded.FolderOpen,
+                        tint = HomeRustAccent,
+                        onClick = onRequestFolderAccess,
+                        modifier = Modifier.testTag("home_scan_folder_button"),
+                    )
                     if (vaultCount > 0) {
-                        Surface(
+                        GlassPillButton(
+                            label = "$vaultCount",
+                            icon = Icons.Rounded.Shield,
+                            tint = MaterialTheme.colorScheme.secondary,
                             onClick = onOpenSecurityTab,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Shield,
-                                    contentDescription = "Open Vault",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = "$vaultCount",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                            }
-                        }
+                        )
                     }
                     if (hasPinSet) {
                         IconButton(
@@ -222,45 +244,7 @@ fun LibraryScreen(
                 }
             }
 
-            // Compact Default Reader nudge banner when not yet default
-            if (!isDefaultReader) {
-                item(key = "default_reader_banner") {
-                    Surface(
-                        onClick = onRequestDefaultReader,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("default_reader_banner"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                Icons.Rounded.StarOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = "Make DomeX your default document reader",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "Set",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Simple 2-action bar
+            // Clean 2-action pill bar matching HTML acid lime + frosted glass aesthetic
             item(key = "actions") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -268,36 +252,46 @@ fun LibraryScreen(
                 ) {
                     Button(
                         onClick = onImportDocs,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HomeRustAccent,
+                            contentColor = OnHomeRustAccent,
+                        ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(50.dp)
                             .testTag("import_docs_button"),
                     ) {
                         Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Open File")
+                        Text("Open File", style = MaterialTheme.typography.labelLarge)
                     }
                     OutlinedButton(
                         onClick = onScanImageOcr,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = glassCardColor(0.82f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(50.dp)
                             .testTag("scan_ocr_button"),
                     ) {
                         Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Scan OCR")
+                        Text("Scan OCR", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
 
-            if (importing) {
+            if (importing || scanningFolders) {
                 item(key = "importing_banner") {
                     Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(14.dp),
+                        color = glassCardColor(0.86f),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, HomeRustAccent.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -305,11 +299,19 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = HomeRustAccent,
+                            )
                             Text(
-                                text = "Opening document…",
+                                text = if (scanningFolders) {
+                                    scanStatusText ?: "Scanning device folder…"
+                                } else {
+                                    "Opening document…"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
@@ -325,7 +327,13 @@ fun LibraryScreen(
                         placeholder = { Text("Search documents") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search documents") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = glassCardColor(0.88f),
+                            unfocusedContainerColor = glassCardColor(0.76f),
+                            focusedBorderColor = MaterialTheme.colorScheme.secondary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("library_search_input"),
@@ -340,12 +348,45 @@ fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         LibraryFilter.entries.forEach { filter ->
-                            FilterChip(
+                            LimeFilterChip(
+                                label = filter.label,
                                 selected = activeFilter == filter,
                                 onClick = { activeFilter = filter },
-                                label = { Text(filter.label) },
+                                activeContainerColor = HomeRustAccent,
+                                activeContentColor = OnHomeRustAccent,
                                 modifier = Modifier.testTag("filter_${filter.name.lowercase()}"),
                             )
+                        }
+                    }
+                }
+
+                if (detectedFolders.size > 1) {
+                    item(key = "folders_strip") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MonoMetaLabel(text = "DEVICE & CLOUD FOLDERS")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FolderChipCard(
+                                    name = "All Folders",
+                                    count = visibleDocs.size,
+                                    selected = selectedFolder == null,
+                                    onClick = { selectedFolder = null },
+                                )
+                                detectedFolders.forEach { (folderName, count) ->
+                                    FolderChipCard(
+                                        name = folderName,
+                                        count = count,
+                                        selected = selectedFolder == folderName,
+                                        onClick = {
+                                            selectedFolder = if (selectedFolder == folderName) null else folderName
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -379,7 +420,10 @@ fun LibraryScreen(
                 is UiState.Success -> {
                     if (visibleDocs.isEmpty()) {
                         item(key = "empty") {
-                            EmptyLibraryCard(onImportDocs = onImportDocs)
+                            EmptyLibraryCard(
+                                onImportDocs = onImportDocs,
+                                onRequestFolderAccess = onRequestFolderAccess,
+                            )
                         }
                     } else if (filteredDocs.isEmpty()) {
                         item(key = "no_matches") {
@@ -414,6 +458,7 @@ fun LibraryScreen(
                                 onToggleFavorite = { onToggleFavorite(doc) },
                                 onRequestLock = { docToLock = doc },
                                 onMoveToVault = { onMoveToVault(doc) },
+                                onBackupToDrive = { onBackupDocToDrive(doc) },
                                 onDelete = { onDeleteDocument(doc) },
                             )
                         }
@@ -481,23 +526,72 @@ fun LibraryScreen(
 }
 
 @Composable
+private fun FolderChipCard(
+    name: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val bg = if (selected) HomeRustAccent else glassCardColor(0.80f)
+    val content = if (selected) OnHomeRustAccent else MaterialTheme.colorScheme.onSurface
+    val sub = if (selected) OnHomeRustAccent.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val border = if (selected) HomeRustAccent else MaterialTheme.colorScheme.outlineVariant
+
+    Surface(
+        onClick = onClick,
+        color = bg,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, border),
+        modifier = Modifier.testTag("folder_chip_${name.lowercase().replace(' ', '_')}"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = if (name == "Google Drive") Icons.Rounded.CloudDone else Icons.Rounded.Folder,
+                contentDescription = name,
+                tint = if (selected) OnHomeRustAccent else HomeRustAccent,
+                modifier = Modifier.size(18.dp),
+            )
+            Column {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = content,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "$count file${if (count == 1) "" else "s"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = sub,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SimpleDocumentCard(
     doc: DocumentRecord,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onRequestLock: () -> Unit,
     onMoveToVault: () -> Unit,
+    onBackupToDrive: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
+        color = glassCardColor(0.78f),
+        shape = RoundedCornerShape(24.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .testTag("doc_card_${doc.format.lowercase()}"),
     ) {
@@ -531,6 +625,14 @@ private fun SimpleDocumentCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     FormatBadge(doc.formatEnum)
+                    if (doc.isBackedUpToDrive) {
+                        Icon(
+                            Icons.Rounded.CloudDone,
+                            contentDescription = "Backed up to Google Drive",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
                     if (doc.fileLocked || doc.encrypted) {
                         Icon(
                             Icons.Rounded.Lock,
@@ -548,7 +650,16 @@ private fun SimpleDocumentCard(
                         )
                     }
                     Text(
-                        text = "${formatFileSize(doc.sizeBytes)} · ${if (doc.wordCount > 0) formatReadingTime(doc.wordCount) else "${doc.pageCount}p"}",
+                        text = buildString {
+                            append(formatFileSize(doc.sizeBytes))
+                            if (doc.folderName.isNotBlank()) {
+                                append(" · ")
+                                append(doc.folderName)
+                            } else if (doc.wordCount > 0) {
+                                append(" · ")
+                                append(formatReadingTime(doc.wordCount))
+                            }
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -582,6 +693,19 @@ private fun SimpleDocumentCard(
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     if (!doc.fileLocked) {
                         DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (doc.isBackedUpToDrive) Icons.Rounded.CloudDone else Icons.Rounded.CloudUpload,
+                                    contentDescription = null,
+                                )
+                            },
+                            text = { Text(if (doc.isBackedUpToDrive) "Backed up to Drive" else "Save to Google Drive") },
+                            onClick = {
+                                menuOpen = false
+                                onBackupToDrive()
+                            },
+                        )
+                        DropdownMenuItem(
                             leadingIcon = { Icon(Icons.Rounded.EnhancedEncryption, null) },
                             text = { Text("Lock with Password") },
                             onClick = {
@@ -600,7 +724,12 @@ private fun SimpleDocumentCard(
                     }
                     DropdownMenuItem(
                         leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = MaterialTheme.colorScheme.error) },
-                        text = { Text("Delete Securely", color = MaterialTheme.colorScheme.error) },
+                        text = {
+                            Text(
+                                text = if (doc.isExternalDeviceFile) "Remove from Library" else "Delete Securely",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        },
                         onClick = {
                             menuOpen = false
                             onDelete()
@@ -747,10 +876,11 @@ private fun UnlockEncryptedPdfDialog(
 @Composable
 private fun EmptyLibraryCard(
     onImportDocs: () -> Unit,
+    onRequestFolderAccess: () -> Unit,
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(22.dp),
+        color = glassCardColor(0.78f),
+        shape = RoundedCornerShape(28.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -761,36 +891,50 @@ private fun EmptyLibraryCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_domex_docs_logo),
-                contentDescription = "DomeX logo",
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(18.dp)),
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "No documents yet",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
+            SplitHeadline(
+                prefix = "No doc",
+                accent = "uments yet",
+                style = MaterialTheme.typography.headlineMedium,
             )
             Text(
-                text = "Open PDF, Word, Excel, PowerPoint, EPUB, Markdown, or image scans in one tap.",
+                text = "Allow access to a folder on your device to import all your PDF, Office, EPUB, and text files automatically.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = onImportDocs,
-                shape = RoundedCornerShape(14.dp),
+                onClick = onRequestFolderAccess,
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HomeRustAccent,
+                    contentColor = OnHomeRustAccent,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(50.dp)
+                    .testTag("empty_scan_folder_button"),
+            ) {
+                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Allow Folder Access & Auto-Import", style = MaterialTheme.typography.labelLarge)
+            }
+            OutlinedButton(
+                onClick = onImportDocs,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = glassCardColor(0.82f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("empty_pick_file_button"),
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Choose File From Device")
+                Text("Choose Individual Files", style = MaterialTheme.typography.labelLarge)
             }
         }
     }

@@ -8,6 +8,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.Annotation
 import com.example.data.model.DocumentRecord
 import com.example.data.model.DocumentVersion
@@ -94,7 +96,7 @@ interface DomeXDao {
         QaMessage::class,
         DocumentVersion::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class DomeXDatabase : RoomDatabase() {
@@ -104,6 +106,14 @@ abstract class DomeXDatabase : RoomDatabase() {
         @Volatile
         private var instance: DomeXDatabase? = null
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE documents ADD COLUMN driveFileId TEXT")
+                db.execSQL("ALTER TABLE documents ADD COLUMN storageSource TEXT NOT NULL DEFAULT 'LOCAL'")
+                db.execSQL("ALTER TABLE documents ADD COLUMN folderPath TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): DomeXDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -111,6 +121,7 @@ abstract class DomeXDatabase : RoomDatabase() {
                     DomeXDatabase::class.java,
                     "domex_local.db",
                 )
+                    .addMigrations(MIGRATION_2_3)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { instance = it }

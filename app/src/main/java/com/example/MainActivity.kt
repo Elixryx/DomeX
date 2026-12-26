@@ -20,9 +20,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,18 +55,38 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import com.example.data.cloud.GoogleDriveService
+import com.example.ui.components.formatFileSize
+import com.example.ui.components.MonoMetaLabel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -64,7 +97,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.ui.components.AmbientGlassBackdrop
+import com.example.ui.components.glassHeaderColor
+import com.example.ui.theme.AccentLime
+import com.example.ui.theme.HomeRustAccent
+import com.example.ui.theme.OnAccentLime
+import com.example.ui.theme.OnHomeRustAccent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -81,7 +122,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.DefaultReaderHelper
-import com.example.core.DefaultReaderPromptDialog
 import com.example.core.configureAppCheck
 import com.example.data.ai.DocumentAiService
 import com.example.data.local.DomeXDatabase
@@ -368,6 +408,9 @@ private fun DomeXApp(
     val versions by viewModel.versions.collectAsStateWithLifecycle()
     val ttsState by viewModel.ttsState.collectAsStateWithLifecycle()
     val importing by viewModel.importing.collectAsStateWithLifecycle()
+    val scanningFolders by viewModel.scanningFolders.collectAsStateWithLifecycle()
+    val scanStatusText by viewModel.scanStatusText.collectAsStateWithLifecycle()
+    val googleAccountState by viewModel.googleAccountState.collectAsStateWithLifecycle()
     val busyTask by viewModel.busyTask.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val compareDocA by viewModel.compareDocA.collectAsStateWithLifecycle()
@@ -380,9 +423,12 @@ private fun DomeXApp(
     var inReader by rememberSaveable { mutableStateOf(false) }
     var inCompare by rememberSaveable { mutableStateOf(false) }
 
-    // Default Document Reader state — ALWAYS prompts when DomeX is not yet the default handler
+    // Track default reader & storage access status
     var isDefaultReader by remember { mutableStateOf(DefaultReaderHelper.isDefaultDocumentReader(context)) }
-    var showDefaultPrompt by remember { mutableStateOf(!isDefaultReader) }
+    var hasAllFilesAccess by remember { mutableStateOf(viewModel.folderScanner.hasAllFilesAccess()) }
+    var hasSavedFolder by remember { mutableStateOf(viewModel.folderScanner.hasValidSavedFolder()) }
+    var showFolderAccessDialog by rememberSaveable { mutableStateOf(false) }
+    var showGoogleDriveDialog by rememberSaveable { mutableStateOf(false) }
 
     var pendingExportText by remember { mutableStateOf("") }
     var pendingExportFile by remember { mutableStateOf<File?>(null) }
@@ -409,8 +455,14 @@ private fun DomeXApp(
                 Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
                 Lifecycle.Event.ON_START -> {
                     viewModel.onAppResumed()
-                    val isDef = DefaultReaderHelper.isDefaultDocumentReader(context)
-                    isDefaultReader = isDef
+                    isDefaultReader = DefaultReaderHelper.isDefaultDocumentReader(context)
+                    val grantedNow = viewModel.folderScanner.hasAllFilesAccess()
+                    val newlyGranted = grantedNow && !hasAllFilesAccess
+                    hasAllFilesAccess = grantedNow
+                    hasSavedFolder = viewModel.folderScanner.hasValidSavedFolder()
+                    if (newlyGranted) {
+                        viewModel.scanDeviceStorageFolders(force = true)
+                    }
                 }
                 else -> Unit
             }
@@ -450,6 +502,181 @@ private fun DomeXApp(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
         if (uris.isNotEmpty()) viewModel.importDocuments(uris)
+    }
+
+    // Play-Policy-compliant SAF folder access fallback (Android 7-10 or single-folder choice)
+    val openFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (_: SecurityException) {
+                // Provider may not support persistable grants; still scan for this session
+            }
+            viewModel.folderScanner.addSavedTreeUri(treeUri)
+            hasSavedFolder = true
+            viewModel.scanAndImportFolder(treeUri)
+        }
+    }
+
+    // All-Files Access Settings screen launcher (Android 11+ auto-detect device folders in-place)
+    val allFilesSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val granted = viewModel.folderScanner.hasAllFilesAccess()
+        hasAllFilesAccess = granted
+        hasSavedFolder = viewModel.folderScanner.hasValidSavedFolder()
+        if (granted) {
+            viewModel.scanDeviceStorageFolders(force = true)
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Storage access not granted. You can also pick a folder manually.")
+            }
+        }
+    }
+
+    fun requestDeviceStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:${context.packageName}"),
+                )
+                allFilesSettingsLauncher.launch(intent)
+            } catch (_: Exception) {
+                try {
+                    allFilesSettingsLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                } catch (_: Exception) {
+                    openFolderLauncher.launch(null)
+                }
+            }
+        } else {
+            openFolderLauncher.launch(null)
+        }
+    }
+
+    // Google Drive OAuth2 Authorization launcher (least-privilege drive.file scope)
+    val driveAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null && activity != null) {
+            try {
+                val authResult = Identity.getAuthorizationClient(activity)
+                    .getAuthorizationResultFromIntent(result.data!!)
+                val token = authResult.accessToken
+                if (!token.isNullOrBlank()) {
+                    viewModel.onDriveAccessTokenReady(token)
+                } else {
+                    scope.launch { snackbarHostState.showSnackbar("Could not retrieve Google Drive access token.") }
+                }
+            } catch (e: Exception) {
+                scope.launch { snackbarHostState.showSnackbar("Drive authorization failed: ${e.localizedMessage ?: "unknown error"}") }
+            }
+        } else {
+            scope.launch { snackbarHostState.showSnackbar("Google Drive permission cancelled.") }
+        }
+    }
+
+    fun authorizeGoogleDrive() {
+        val hostActivity = activity ?: return
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope(GoogleDriveService.DRIVE_FILE_SCOPE)))
+            .build()
+        Identity.getAuthorizationClient(hostActivity)
+            .authorize(request)
+            .addOnSuccessListener { result ->
+                if (result.hasResolution()) {
+                    val pendingIntent = result.pendingIntent
+                    if (pendingIntent != null) {
+                        driveAuthLauncher.launch(
+                            IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
+                        )
+                    }
+                } else {
+                    val token = result.accessToken
+                    if (!token.isNullOrBlank()) {
+                        viewModel.onDriveAccessTokenReady(token)
+                    }
+                }
+            }
+            .addOnFailureListener { e ->
+                scope.launch {
+                    snackbarHostState.showSnackbar("Drive sign-in unavailable: ${e.localizedMessage ?: "check Google Play services"}")
+                }
+            }
+    }
+
+    fun startGoogleSignIn() {
+        val hostActivity = activity ?: return
+        scope.launch {
+            val webClientIdRes = context.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                context.packageName,
+            )
+            if (webClientIdRes == 0) {
+                // Fall back straight to Drive OAuth authorization if web client ID resource isn't present
+                authorizeGoogleDrive()
+                return@launch
+            }
+            val serverClientId = context.getString(webClientIdRes)
+            try {
+                val credentialManager = CredentialManager.create(hostActivity)
+                val googleOption = GetSignInWithGoogleOption.Builder(serverClientId).build()
+                val req = GetCredentialRequest.Builder()
+                    .addCredentialOption(googleOption)
+                    .build()
+                val response = credentialManager.getCredential(hostActivity, req)
+                val cred = response.credential
+                if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+                    viewModel.onGoogleSignedIn(
+                        email = googleCred.id,
+                        displayName = googleCred.displayName.orEmpty(),
+                    )
+                    authorizeGoogleDrive()
+                } else {
+                    authorizeGoogleDrive()
+                }
+            } catch (_: GetCredentialCancellationException) {
+                snackbarHostState.showSnackbar("Google sign-in cancelled.")
+            } catch (e: GetCredentialException) {
+                snackbarHostState.showSnackbar("Google sign-in unavailable: ${e.localizedMessage ?: "error"}")
+            } catch (e: Exception) {
+                snackbarHostState.showSnackbar("Google sign-in failed: ${e.localizedMessage ?: "error"}")
+            }
+        }
+    }
+
+    fun signOutGoogleAccount() {
+        viewModel.signOutGoogle()
+        scope.launch {
+            try {
+                CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
+            } catch (_: Exception) {
+                // Ignore if Credential Manager state is already empty
+            }
+        }
+    }
+
+    // On launch, auto-detect device folders when granted; otherwise prompt once on first start
+    LaunchedEffect(appLocked) {
+        if (appLocked) return@LaunchedEffect
+        val granted = viewModel.folderScanner.hasAllFilesAccess()
+        hasAllFilesAccess = granted
+        if (granted) {
+            hasSavedFolder = true
+            viewModel.scanDeviceStorageFolders()
+        } else if (viewModel.folderScanner.hasValidSavedFolder()) {
+            hasSavedFolder = true
+            viewModel.rescanSavedFolders()
+        } else if (!viewModel.folderScanner.hasShownFolderPrompt()) {
+            showFolderAccessDialog = true
+        }
     }
 
     // Zero-permission Photo Picker for OCR single scan
@@ -638,62 +865,110 @@ private fun DomeXApp(
                 } else null,
             )
         } else {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val useRail = maxWidth >= 600.dp
-                Scaffold(
-                    contentWindowInsets = WindowInsets.safeDrawing,
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    bottomBar = {
-                        if (!useRail) {
-                            NavigationBar {
-                                DomeXTab.entries.forEach { tab ->
-                                    val selected = currentTab == tab
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = {
-                                            inCompare = false
-                                            currentTab = tab
-                                        },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = tab.label,
+            val isDarkChrome = MaterialTheme.colorScheme.background.luminance() < 0.35f
+            val navBg = glassHeaderColor()
+            val isHomeTab = currentTab == DomeXTab.LIBRARY
+            val navIndicator = when {
+                isHomeTab && isDarkChrome -> HomeRustAccent
+                isHomeTab -> HomeRustAccent.copy(alpha = 0.14f)
+                isDarkChrome -> AccentLime
+                else -> AccentLime.copy(alpha = 0.42f)
+            }
+            val navSelectedIcon = when {
+                isHomeTab && isDarkChrome -> OnHomeRustAccent
+                isHomeTab -> HomeRustAccent
+                isDarkChrome -> OnAccentLime
+                else -> MaterialTheme.colorScheme.secondary
+            }
+            val navSelectedText = when {
+                isHomeTab -> HomeRustAccent
+                isDarkChrome -> AccentLime
+                else -> MaterialTheme.colorScheme.secondary
+            }
+            val navUnselected = MaterialTheme.colorScheme.onSurfaceVariant
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                AmbientGlassBackdrop()
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useRail = maxWidth >= 600.dp
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        bottomBar = {
+                            if (!useRail) {
+                                Column {
+                                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                                    NavigationBar(
+                                        containerColor = navBg,
+                                        tonalElevation = 0.dp,
+                                    ) {
+                                        DomeXTab.entries.forEach { tab ->
+                                            val selected = currentTab == tab
+                                            NavigationBarItem(
+                                                selected = selected,
+                                                onClick = {
+                                                    inCompare = false
+                                                    currentTab = tab
+                                                },
+                                                icon = {
+                                                    Icon(
+                                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                        contentDescription = tab.label,
+                                                    )
+                                                },
+                                                label = { Text(tab.label) },
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    selectedIconColor = navSelectedIcon,
+                                                    selectedTextColor = navSelectedText,
+                                                    indicatorColor = navIndicator,
+                                                    unselectedIconColor = navUnselected,
+                                                    unselectedTextColor = navUnselected,
+                                                ),
+                                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
                                             )
-                                        },
-                                        label = { Text(tab.label) },
-                                        modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
-                                    )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    },
-                ) { padding ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(padding),
-                    ) {
-                        if (useRail) {
-                            NavigationRail {
-                                DomeXTab.entries.forEach { tab ->
-                                    val selected = currentTab == tab
-                                    NavigationRailItem(
-                                        selected = selected,
-                                        onClick = {
-                                            inCompare = false
-                                            currentTab = tab
-                                        },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = tab.label,
-                                            )
-                                        },
-                                        label = { Text(tab.label) },
-                                    )
+                        },
+                    ) { padding ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(padding),
+                        ) {
+                            if (useRail) {
+                                NavigationRail(
+                                    containerColor = navBg,
+                                ) {
+                                    DomeXTab.entries.forEach { tab ->
+                                        val selected = currentTab == tab
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = {
+                                                inCompare = false
+                                                currentTab = tab
+                                            },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = tab.label,
+                                                )
+                                            },
+                                            label = { Text(tab.label) },
+                                            colors = NavigationRailItemDefaults.colors(
+                                                selectedIconColor = navSelectedIcon,
+                                                selectedTextColor = navSelectedText,
+                                                indicatorColor = navIndicator,
+                                                unselectedIconColor = navUnselected,
+                                                unselectedTextColor = navUnselected,
+                                            ),
+                                        )
+                                    }
                                 }
+                                VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                             }
-                        }
                         if (inCompare) {
                             CompareScreen(
                                 documents = allDocs,
@@ -708,11 +983,26 @@ private fun DomeXApp(
                             DomeXTab.LIBRARY -> LibraryScreen(
                                 documentsState = docsState,
                                 importing = importing,
+                                scanningFolders = scanningFolders,
+                                scanStatusText = scanStatusText,
+                                hasSavedFolder = hasSavedFolder,
+                                googleAccountState = googleAccountState,
                                 hasPinSet = hasPinSet,
                                 vaultCount = vaultDocs.size,
-                                isDefaultReader = isDefaultReader,
-                                onRequestDefaultReader = { showDefaultPrompt = true },
                                 onImportDocs = { openDocsLauncher.launch(arrayOf("*/*")) },
+                                onRequestFolderAccess = {
+                                    if (hasAllFilesAccess) {
+                                        viewModel.scanDeviceStorageFolders(force = true)
+                                    } else {
+                                        showFolderAccessDialog = true
+                                    }
+                                },
+                                onOpenGoogleDrive = { showGoogleDriveDialog = true },
+                                onBackupDocToDrive = { doc ->
+                                    viewModel.backupSingleDocumentToDrive(doc) {
+                                        if (googleAccountState.signedIn) authorizeGoogleDrive() else startGoogleSignIn()
+                                    }
+                                },
                                 onScanImageOcr = {
                                     pickImageOcrLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -809,7 +1099,23 @@ private fun DomeXApp(
                             DomeXTab.SETTINGS -> SettingsScreen(
                                 prefs = prefs,
                                 isDefaultReader = isDefaultReader,
+                                hasAllFilesAccess = hasAllFilesAccess,
+                                googleAccountState = googleAccountState,
                                 onSetDefaultReader = { DefaultReaderHelper.openDefaultReaderSettings(context) },
+                                onRequestAllFilesAccess = { requestDeviceStorageAccess() },
+                                onGoogleSignIn = { startGoogleSignIn() },
+                                onGoogleSignOut = { signOutGoogleAccount() },
+                                onToggleDriveAutoBackup = viewModel::toggleDriveAutoBackup,
+                                onBackupAllToDrive = {
+                                    viewModel.backupAllDocumentsToDrive {
+                                        if (googleAccountState.signedIn) authorizeGoogleDrive() else startGoogleSignIn()
+                                    }
+                                },
+                                onRestoreFromDrive = {
+                                    viewModel.restoreFromGoogleDrive {
+                                        if (googleAccountState.signedIn) authorizeGoogleDrive() else startGoogleSignIn()
+                                    }
+                                },
                                 onThemeChange = viewModel::updateTheme,
                                 onFontChange = viewModel::updateFont,
                                 onFontSizeChange = viewModel::updateFontSize,
@@ -821,18 +1127,183 @@ private fun DomeXApp(
                         }
                     }
                 }
-
-                // Always prompt user to make DomeX their default document reader when not yet set
-                if (showDefaultPrompt && !isDefaultReader) {
-                    DefaultReaderPromptDialog(
-                        onSetDefault = {
-                            showDefaultPrompt = false
-                            DefaultReaderHelper.openDefaultReaderSettings(context)
-                        },
-                        onDismiss = { showDefaultPrompt = false },
-                    )
-                }
             }
+            }
+        }
+
+        if (showFolderAccessDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    viewModel.folderScanner.markFolderPromptShown()
+                    showFolderAccessDialog = false
+                },
+                title = { Text("Auto-Detect Device Folders?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                "Allow DomeX storage access so it can automatically find and load folders like Downloads, Documents, and WhatsApp Docs directly from your own device storage without duplicating files."
+                            } else {
+                                "Choose a folder on your device (such as Documents or Downloads) to automatically load your files into DomeX."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.folderScanner.markFolderPromptShown()
+                                    showFolderAccessDialog = false
+                                    openFolderLauncher.launch(null)
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("folder_access_pick_single_button"),
+                            ) {
+                                Text("Pick a Single Folder Instead")
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.folderScanner.markFolderPromptShown()
+                            showFolderAccessDialog = false
+                            requestDeviceStorageAccess()
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HomeRustAccent,
+                            contentColor = OnHomeRustAccent,
+                        ),
+                        modifier = Modifier.testTag("folder_access_allow_button"),
+                    ) {
+                        Text(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "Allow Access" else "Choose Folder")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            viewModel.folderScanner.markFolderPromptShown()
+                            showFolderAccessDialog = false
+                        },
+                        modifier = Modifier.testTag("folder_access_later_button"),
+                    ) {
+                        Text("Not Now")
+                    }
+                },
+            )
+        }
+
+        if (showGoogleDriveDialog) {
+            AlertDialog(
+                onDismissRequest = { showGoogleDriveDialog = false },
+                title = { Text("Google Drive Storage") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!googleAccountState.signedIn) {
+                            Text(
+                                text = "Sign in with your Google account to safely back up and store your documents inside a private \"DomeX Documents\" folder in your own Google Drive space.",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        } else {
+                            Text(
+                                text = googleAccountState.email.ifBlank { googleAccountState.displayName },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            if (googleAccountState.storageLimitBytes > 0L) {
+                                val pct = (googleAccountState.storageUsedBytes.toFloat() / googleAccountState.storageLimitBytes.toFloat()).coerceIn(0f, 1f)
+                                MonoMetaLabel(
+                                    text = "USED: ${formatFileSize(googleAccountState.storageUsedBytes)} / ${formatFileSize(googleAccountState.storageLimitBytes)}",
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
+                                LinearProgressIndicator(
+                                    progress = { pct },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(6.dp)),
+                                )
+                            }
+                            if (!googleAccountState.statusText.isNullOrBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (googleAccountState.backupBusy) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                    }
+                                    Text(
+                                        text = googleAccountState.statusText.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = {
+                                        viewModel.backupAllDocumentsToDrive { authorizeGoogleDrive() }
+                                    },
+                                    enabled = !googleAccountState.backupBusy,
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Backup")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.restoreFromGoogleDrive { authorizeGoogleDrive() }
+                                    },
+                                    enabled = !googleAccountState.backupBusy,
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Restore")
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (!googleAccountState.signedIn) {
+                        Button(
+                            onClick = {
+                                showGoogleDriveDialog = false
+                                startGoogleSignIn()
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.testTag("drive_dialog_signin_button"),
+                        ) {
+                            Text("Sign in with Google")
+                        }
+                    } else {
+                        TextButton(onClick = { showGoogleDriveDialog = false }) {
+                            Text("Done")
+                        }
+                    }
+                },
+                dismissButton = {
+                    if (googleAccountState.signedIn) {
+                        TextButton(
+                            onClick = {
+                                signOutGoogleAccount()
+                                showGoogleDriveDialog = false
+                            },
+                        ) {
+                            Text("Sign Out")
+                        }
+                    } else {
+                        TextButton(onClick = { showGoogleDriveDialog = false }) {
+                            Text("Later")
+                        }
+                    }
+                },
+            )
         }
 
         pendingUpdate?.let { info ->

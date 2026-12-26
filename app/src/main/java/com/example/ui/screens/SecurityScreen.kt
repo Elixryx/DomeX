@@ -63,6 +63,12 @@ import com.example.data.model.AutoLockTimeout
 import com.example.data.model.DocumentRecord
 import com.example.data.model.UserPreferences
 import com.example.ui.components.FormatBadge
+import com.example.ui.components.LimeFilterChip
+import com.example.ui.components.MonoMetaLabel
+import com.example.ui.components.SplitHeadline
+import com.example.ui.components.glassCardColor
+import com.example.ui.theme.AccentLime
+import com.example.ui.theme.OnAccentLime
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -100,12 +106,14 @@ fun SecurityScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Security, Vault & Compliance", style = MaterialTheme.typography.displayMedium)
-                    Text(
-                        text = "Hardware-backed AES-256-GCM encryption, app lock, hidden vault, and Google Play Protect verification.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SplitHeadline(
+                        prefix = "Secu",
+                        accent = "rity",
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                    MonoMetaLabel(
+                        text = "AES-256-GCM · KEYSTORE VAULT · PLAY PROTECT READY",
                     )
                 }
             }
@@ -113,29 +121,30 @@ fun SecurityScreen(
             // Status Banner + Panic Lock
             item {
                 Surface(
-                    color = MaterialTheme.colorScheme.secondary,
-                    shape = RoundedCornerShape(22.dp),
+                    color = Color(0xFF0D1017),
+                    shape = RoundedCornerShape(28.dp),
+                    border = BorderStroke(1.dp, Color(0xFF32394A)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(50.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primary),
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(AccentLime),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.VerifiedUser, contentDescription = "Protected", tint = Color.White, modifier = Modifier.size(26.dp))
+                            Icon(Icons.Rounded.VerifiedUser, contentDescription = "Protected", tint = OnAccentLime, modifier = Modifier.size(26.dp))
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = if (hasPinSet) "Shield Active · AES-256" else "Setup App Lock",
                                 style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSecondary,
+                                color = Color(0xFFF5F7FA),
                             )
                             Text(
                                 text = if (hasPinSet) {
@@ -144,14 +153,17 @@ fun SecurityScreen(
                                     "Add a PIN/password to lock DomeX and protect your Vault."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.85f),
+                                color = Color(0xFFB8C0D0),
                             )
                         }
                         if (hasPinSet) {
                             Button(
                                 onClick = onPanicLock,
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AccentLime,
+                                    contentColor = OnAccentLime,
+                                ),
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.testTag("panic_lock_button"),
                             ) {
                                 Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -166,8 +178,8 @@ fun SecurityScreen(
             // App Lock Controls
             item {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(20.dp),
+                    color = glassCardColor(0.78f),
+                    shape = RoundedCornerShape(24.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -221,10 +233,10 @@ fun SecurityScreen(
                         Text("Auto-Lock After Inactivity", style = MaterialTheme.typography.titleMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             AutoLockTimeout.entries.forEach { t ->
-                                FilterChip(
+                                LimeFilterChip(
+                                    label = t.label,
                                     selected = prefs.timeoutEnum == t,
                                     onClick = { onSetAutoLockTimeout(t) },
-                                    label = { Text(t.label) },
                                 )
                             }
                         }
@@ -247,8 +259,8 @@ fun SecurityScreen(
             // Hidden Vault Folder
             item {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(20.dp),
+                    color = glassCardColor(0.78f),
+                    shape = RoundedCornerShape(24.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -332,9 +344,9 @@ fun SecurityScreen(
             // Google Play Protect Compliance Checklist
             item {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
+                    color = glassCardColor(0.78f),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

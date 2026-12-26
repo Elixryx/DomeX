@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.AmbientGlassBackdrop
+import com.example.ui.components.SplitHeadline
+import com.example.ui.components.glassCardColor
 
 @Composable
 fun LockOverlayScreen(
@@ -59,49 +63,51 @@ fun LockOverlayScreen(
     var passcode by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            shape = RoundedCornerShape(28.dp),
+    Box(modifier = Modifier.fillMaxSize()) {
+        AmbientGlassBackdrop()
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 420.dp),
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+            Surface(
+                color = glassCardColor(0.80f),
+                tonalElevation = 0.dp,
+                shape = RoundedCornerShape(28.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp),
             ) {
-                androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.ic_domex_docs_logo),
-                    contentDescription = "DomeX logo",
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(18.dp)),
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.ic_domex_docs_logo),
+                        contentDescription = "DomeX logo",
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(20.dp)),
+                    )
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "DomeX is Locked",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Enter your PIN or password to decrypt and resume your workspace.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        SplitHeadline(
+                            prefix = "Dome",
+                            accent = "X Locked",
+                            style = MaterialTheme.typography.headlineLarge,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Enter your PIN or password to decrypt and resume your workspace.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
 
                 OutlinedTextField(
                     value = passcode,
@@ -180,5 +186,6 @@ fun LockOverlayScreen(
                 }
             }
         }
+    }
     }
 }

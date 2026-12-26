@@ -98,6 +98,10 @@ class DomeXRepository(private val dao: DomeXDao) {
         sectionCount: Long? = null,
         wordCount: Long? = null,
         excerpt: String? = null,
+        localFileName: String? = null,
+        driveFileId: String? = null,
+        storageSource: String? = null,
+        folderPath: String? = null,
     ) {
         val doc = dao.getDocumentById(docId) ?: return
         dao.upsertDocument(
@@ -115,6 +119,10 @@ class DomeXRepository(private val dao: DomeXDao) {
                 sectionCount = sectionCount ?: doc.sectionCount,
                 wordCount = wordCount ?: doc.wordCount,
                 excerpt = excerpt ?: doc.excerpt,
+                localFileName = localFileName ?: doc.localFileName,
+                driveFileId = driveFileId ?: doc.driveFileId,
+                storageSource = storageSource ?: doc.storageSource,
+                folderPath = folderPath ?: doc.folderPath,
                 updatedAtMs = System.currentTimeMillis(),
             )
         )

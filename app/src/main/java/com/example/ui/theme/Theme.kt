@@ -13,27 +13,33 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.ReaderFont
 import com.example.data.model.ReadingTheme
 
-private val EditorialColorScheme = lightColorScheme(
-    primary = EditorialAccent,
-    onPrimary = Color.White,
-    primaryContainer = EditorialAccentSoft,
-    onPrimaryContainer = EditorialInk,
-    secondary = EditorialSlate,
-    onSecondary = Color.White,
-    secondaryContainer = EditorialSlateSoft,
-    onSecondaryContainer = EditorialSlate,
+private val GlassLightColorScheme = lightColorScheme(
+    primary = GlassLightPrimary,
+    onPrimary = GlassLightOnPrimary,
+    primaryContainer = HighlightTint,
+    onPrimaryContainer = GlassLightOnSurface,
+    secondary = GlassLightSecondary,
+    onSecondary = GlassLightOnSecondary,
+    secondaryContainer = GlassLightSecondaryContainer,
+    onSecondaryContainer = GlassLightOnSecondaryContainer,
     tertiary = EditorialSage,
     onTertiary = Color.White,
     tertiaryContainer = EditorialSageSoft,
     onTertiaryContainer = EditorialSage,
-    background = EditorialPaper,
-    onBackground = EditorialInk,
-    surface = EditorialSurface,
-    onSurface = EditorialInk,
-    surfaceVariant = EditorialSurfaceVariant,
-    onSurfaceVariant = EditorialMutedInk,
-    outline = EditorialOutline,
-    outlineVariant = Color(0xFFE7E1D7),
+    error = GlassLightError,
+    onError = GlassLightOnError,
+    background = GlassLightBackground,
+    onBackground = GlassLightOnSurface,
+    surface = GlassLightSurface,
+    onSurface = GlassLightOnSurface,
+    surfaceVariant = GlassLightSurfaceContainer,
+    onSurfaceVariant = GlassLightOnSurfaceVariant,
+    surfaceContainerLowest = GlassLightSurface,
+    surfaceContainerLow = GlassLightSurfaceLow,
+    surfaceContainer = GlassLightSurfaceContainer,
+    surfaceContainerHigh = GlassLightSurfaceHigh,
+    outline = GlassLightOutline,
+    outlineVariant = GlassLightOutlineVariant,
 )
 
 private val SepiaColorScheme = lightColorScheme(
@@ -59,27 +65,33 @@ private val SepiaColorScheme = lightColorScheme(
     outlineVariant = Color(0xFFDDD0B5),
 )
 
-private val MidnightColorScheme = darkColorScheme(
-    primary = MidnightAccent,
-    onPrimary = Color(0xFF1F110B),
-    primaryContainer = MidnightAccentSoft,
-    onPrimaryContainer = Color(0xFFFFD8C8),
-    secondary = Color(0xFF91B4CC),
-    onSecondary = Color(0xFF0E1D27),
-    secondaryContainer = MidnightSlateSoft,
-    onSecondaryContainer = Color(0xFFD3E4F0),
+private val GlassDarkColorScheme = darkColorScheme(
+    primary = GlassDarkPrimary,
+    onPrimary = GlassDarkOnPrimary,
+    primaryContainer = GlassDarkPrimaryContainer,
+    onPrimaryContainer = GlassDarkOnPrimaryContainer,
+    secondary = GlassDarkSecondary,
+    onSecondary = GlassDarkOnSecondary,
+    secondaryContainer = GlassDarkSecondaryContainer,
+    onSecondaryContainer = GlassDarkOnSecondaryContainer,
     tertiary = MidnightSage,
     onTertiary = Color(0xFF0C241D),
     tertiaryContainer = MidnightSageSoft,
     onTertiaryContainer = Color(0xFFC4ECE0),
-    background = MidnightPaper,
-    onBackground = MidnightInk,
-    surface = MidnightSurface,
-    onSurface = MidnightInk,
-    surfaceVariant = MidnightSurfaceVariant,
-    onSurfaceVariant = MidnightMutedInk,
-    outline = MidnightOutline,
-    outlineVariant = Color(0xFF283038),
+    error = GlassDarkError,
+    onError = GlassDarkOnError,
+    background = GlassDarkBackground,
+    onBackground = GlassDarkOnSurface,
+    surface = GlassDarkSurface,
+    onSurface = GlassDarkOnSurface,
+    surfaceVariant = GlassDarkSurfaceContainer,
+    onSurfaceVariant = GlassDarkOnSurfaceVariant,
+    surfaceContainerLowest = GlassDarkSurface,
+    surfaceContainerLow = GlassDarkSurfaceLow,
+    surfaceContainer = GlassDarkSurfaceContainer,
+    surfaceContainerHigh = GlassDarkSurfaceHigh,
+    outline = GlassDarkOutline,
+    outlineVariant = GlassDarkOutlineVariant,
 )
 
 private val HighContrastColorScheme = darkColorScheme(
@@ -106,24 +118,24 @@ private val HighContrastColorScheme = darkColorScheme(
 )
 
 val FolioShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
+    large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
 
 fun colorSchemeFor(readingTheme: ReadingTheme): ColorScheme = when (readingTheme) {
-    ReadingTheme.EDITORIAL -> EditorialColorScheme
+    ReadingTheme.EDITORIAL -> GlassLightColorScheme
     ReadingTheme.SEPIA -> SepiaColorScheme
-    ReadingTheme.MIDNIGHT -> MidnightColorScheme
+    ReadingTheme.MIDNIGHT -> GlassDarkColorScheme
     ReadingTheme.HIGH_CONTRAST -> HighContrastColorScheme
 }
 
 fun fontFamilyFor(readerFont: ReaderFont) = when (readerFont) {
-    ReaderFont.SANS -> PlusJakartaSansFamily
+    ReaderFont.SANS -> DmSansFamily
     ReaderFont.SERIF -> LoraFontFamily
     ReaderFont.DYSLEXIA -> LexendFontFamily
-    ReaderFont.MONO -> JetBrainsMonoFamily
+    ReaderFont.MONO -> DmMonoFamily
 }
 
 @Composable

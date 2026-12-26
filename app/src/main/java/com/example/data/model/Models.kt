@@ -176,10 +176,15 @@ data class DocumentRecord(
     val extractedEntitiesCsv: String = "",
     val excerpt: String? = null,
     val author: String? = null,
+    val driveFileId: String? = null,
+    val storageSource: String = "LOCAL",
+    val folderPath: String = "",
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis(),
 ) {
     val formatEnum: DocumentFormat get() = DocumentFormat.fromRaw(format)
+    val isExternalDeviceFile: Boolean get() = localFileName.startsWith("/")
+    val isBackedUpToDrive: Boolean get() = !driveFileId.isNullOrBlank()
     val extractedEntities: List<String>
         get() = extractedEntitiesCsv.split("||").filter { it.isNotBlank() }
 }
