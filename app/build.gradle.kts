@@ -9,11 +9,11 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.elixryx.domex"
   compileSdk { version = release(36) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.folioreader.qmvrkx"
+    applicationId = "com.elixryx.domex"
     minSdk = 24
     targetSdk = 36
     versionCode = 3
