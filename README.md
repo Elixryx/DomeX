@@ -2,6 +2,11 @@
 
 **Universal Document Reader, All-in-One PDF Toolkit & Secure File Vault**
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B-3DDC84?logo=android&logoColor=white)]()
+[![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)]()
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)]()
+
 DomeX is a fast, secure, offline-first Android document app. Read any file format, convert and manage PDFs, listen to documents with Text-to-Speech, use AI summaries and translation, sync with Google Drive, and protect your sensitive files with a built-in App Lock and Hidden Vault.
 
 ---
@@ -14,20 +19,11 @@ Get the latest official APK from the **[Releases Page](../../releases/latest)**.
 
 ---
 
-## ✨ What's New in v1.4.0
-
-- ☁️ **Google Drive Sync & Backup** — Upload, sync, and download documents using the official Drive REST API v3 with the least-privilege `drive.file` scope.
-- 🪄 **Magic Pro Filter & Save Filtered PDF** — Enhanced tone curve, shadow removal, and export filtered pages into a single PDF.
-- 📄 **Large PDF Support** — Raised PDFBox text extraction limit from 40 pages to 150 pages.
-- 🧹 **Cleaner Structure** — Magic Pro Studio separated into its own independent project folder.
-
----
-
 ## 📸 Screenshots
 
 | Home & Auto-Import | Google Drive Sync | Reader View |
 |:-----------------:|:----------------:|:-----------:|
-| ![Home](Scs/Sc1.jpg) | ![Drive Sync](Scs/Sc2.jpg) | ![Reader](Scs/Sc7.jpg) |
+| ![Home](Scs/Sc1.jpg) | ![Drive Sync](Scs/Sc6.jpg) | ![Reader](Scs/Sc7.jpg) |
 
 | Tools & PDF Toolkit | Security & Vault | Settings |
 |:------------------:|:----------------:|:--------:|
@@ -133,17 +129,21 @@ DomeX includes a built-in update checker:
   - `REQUEST_INSTALL_PACKAGES` — for in-app updates
   - Storage / Camera — only when you open or scan documents
 
+📄 Read the full **[Privacy Policy](https://elixryx.github.io/DomeX/privacy.html)** and **[Terms of Service](https://elixryx.github.io/DomeX/terms.html)**.
+
 ---
 
 ## 🤝 Contributing
 
-Contributions, bug reports, and feature ideas are welcome!
+DomeX is open source and contributions are welcome!
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/new-feature`)
 3. Commit your changes (`git commit -m "Add new feature"`)
 4. Push to the branch (`git push origin feature/new-feature`)
 5. Open a Pull Request
+
+Please open an **Issue** first for major changes so we can discuss the design.
 
 ---
 
@@ -159,7 +159,8 @@ Found a bug? Please open an **[Issue](../../issues)** with:
 
 ## 📄 License
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+This project is open source and licensed under the **MIT License**.  
+See the [LICENSE](LICENSE) file for full details.
 
 ---
 
