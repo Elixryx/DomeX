@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DomeX — Universal Document Reader & PDF Toolkit</title>
+  <meta name="description" content="DomeX is a secure, all-in-one Android document reader, PDF toolkit, and file vault with app lock and Google Drive sync." />
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #111a2e;
+      --text: #e6edf7;
+      --muted: #9fb0c9;
+      --accent: #3b82f6;
+      --accent2: #22d3ee;
+      --border: #1f2b44;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--accent2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    header {
+      text-align: center;
+      padding: 64px 20px 48px;
+      background: radial-gradient(circle at top, #16223a 0%, #0b1220 70%);
+      border-bottom: 1px solid var(--border);
+    }
+    .logo-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .logo-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #3b82f6, #22d3ee);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      font-weight: bold;
+      color: white;
+      box-shadow: 0 6px 20px rgba(59, 130, 246, 0.35);
+    }
+    header h1 { font-size: 2.3rem; }
+    header p { color: var(--muted); max-width: 620px; margin: 10px auto 24px; }
+
+    .btn {
+      display: inline-block;
+      padding: 11px 20px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: white;
+      font-weight: 600;
+      margin: 4px;
+      transition: 0.2s;
+    }
+    .btn:hover { background: #2563eb; text-decoration: none; }
+    .btn.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .btn.secondary:hover { border-color: var(--accent2); }
+
+    main { max-width: 960px; margin: 0 auto; padding: 40px 20px; }
+    section { margin-bottom: 50px; }
+    h2 {
+      font-size: 1.5rem;
+      margin-bottom: 16px;
+      border-left: 4px solid var(--accent);
+      padding-left: 10px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px;
+      margin-bottom: 16px;
+    }
+    .card h3 { margin-bottom: 6px; }
+    .card p { color: var(--muted); }
+
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .feature {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .feature h4 { color: var(--accent2); margin-bottom: 6px; }
+    .feature p { color: var(--muted); font-size: 0.92rem; }
+
+    footer {
+      text-align: center;
+      padding: 30px 20px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo-row">
+      <div class="logo-icon">D</div>
+      <h1>DomeX</h1>
+    </div>
+    <p>Universal Document Reader, All-in-One PDF Toolkit &amp; Secure File Vault for Android.</p>
+    <a class="btn" href="https://github.com/Elixryx/DomeX/releases/latest">Download Latest APK</a>
+    <a class="btn secondary" href="https://github.com/Elixryx/DomeX">View on GitHub</a>
+  </header>
+
+  <main>
+
+    <section>
+      <h2>About DomeX</h2>
+      <div class="card">
+        <p>
+          DomeX is a fast, secure, and all-in-one Android document app. Read any file format,
+          convert and manage PDFs, listen to documents with Text-to-Speech, use AI summaries and
+          translation, and protect your sensitive files with a built-in App Lock and Hidden Vault.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Key Features</h2>
+      <div class="features">
+        <div class="feature">
+          <h4>📖 Universal Reader</h4>
+          <p>Read PDF, DOCX, XLSX, PPTX, TXT, EPUB, CSV, HTML, Markdown &amp; scanned images (OCR).</p>
+        </div>
+        <div class="feature">
+          <h4>🛠️ PDF Toolkit</h4>
+          <p>Convert, merge, split, compress, rotate, sign, compare, and OCR PDFs.</p>
+        </div>
+        <div class="feature">
+          <h4>🤖 Smart AI &amp; TTS</h4>
+          <p>Text-to-Speech, translation, AI summaries, and document Q&amp;A.</p>
+        </div>
+        <div class="feature">
+          <h4>☁️ Google Drive Sync</h4>
+          <p>Securely sync selected documents with your Google Drive using the privacy-friendly <code>drive.file</code> scope.</p>
+        </div>
+        <div class="feature">
+          <h4>🔐 Security &amp; Lock</h4>
+          <p>App Lock (PIN/Biometric), AES-256 file lock, hidden vault, and screenshot blocking.</p>
+        </div>
+        <div class="feature">
+          <h4>🔄 Auto Updates</h4>
+          <p>Built-in update checker with direct notification &amp; APK installer.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Download &amp; Installation</h2>
+      <div class="card">
+        <p>
+          Download the latest official APK directly from the
+          <a href="https://github.com/Elixryx/DomeX/releases/latest">GitHub Releases page</a>.
+        </p>
+        <p style="margin-top:10px;">
+          <strong>Requirements:</strong> Android 7.0 (API 24) or higher.
+        </p>
+        <p style="margin-top:10px;">
+          <em>Note:</em> When installing, Android may show a standard "Install from unknown source"
+          prompt — allow it and confirm installation.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Contact &amp; Support</h2>
+      <div class="card">
+        <p>Support &amp; inquiries: <a href="mailto:Elixry@proton.me">Elixry@proton.me</a></p>
+        <p>GitHub: <a href="https://github.com/Elixryx">github.com/Elixryx</a></p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    <p>
+      <a href="privacy.html">Privacy Policy</a> •
+      <a href="terms.html">Terms of Service</a> •
+      © 2026 Elixryx. All rights reserved.
+    </p>
+  </footer>
+
+</body>
+</html>
