@@ -1,0 +1,299 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DomeX — Highlights &amp; Notes</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent-lime': '#D2F801',
+        'on-accent-lime': '#0B0D12',
+        'highlight-tint': '#F2FCC2',
+        'ambient-cobalt': '#3B49FF',
+        'ambient-tangerine': '#FF5500',
+        'ambient-coral': '#FF5C77',
+        'ambient-gold': '#F5B841',
+        'light-primary': '#3D4F00',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#536B00',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#2B44B8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DDE3FF',
+        'light-on-secondary-container': '#0B1B5E',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-background': '#FFFFFF',
+        'light-on-background': '#12151C',
+        'light-surface': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F6F8FC',
+        'light-surface-container': '#EDF1F7',
+        'light-surface-container-high': '#E4E9F2',
+        'light-on-surface': '#12151C',
+        'light-on-surface-variant': '#434A59',
+        'light-outline': '#6A7283',
+        'light-outline-variant': '#D5DCE6',
+        'dark-primary': '#D2F801',
+        'dark-on-primary': '#0B0D12',
+        'dark-primary-container': '#B8DB00',
+        'dark-on-primary-container': '#0B0D12',
+        'dark-secondary': '#6C82FF',
+        'dark-on-secondary': '#07080C',
+        'dark-secondary-container': '#1C254D',
+        'dark-on-secondary-container': '#E0E6FF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-background': '#07080C',
+        'dark-on-background': '#F5F7FA',
+        'dark-surface': '#07080C',
+        'dark-surface-container-lowest': '#0D1017',
+        'dark-surface-container-low': '#131722',
+        'dark-surface-container': '#1A1F2E',
+        'dark-surface-container-high': '#23293B',
+        'dark-on-surface': '#F5F7FA',
+        'dark-on-surface-variant': '#B8C0D0',
+        'dark-outline': '#8C95A8',
+        'dark-outline-variant': '#32394A',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '16px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        '2xl': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '28px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"DM Sans"', 'sans-serif'],
+        'headline': ['"DM Sans"', 'sans-serif'],
+        'title': ['"DM Sans"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"DM Sans"', 'sans-serif'],
+        'mono': ['"DM Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-lg': ['17px', { lineHeight: '27px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'sheet-enter': '240ms',
+        'sheet-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'sheet-enter': '0ms',
+        'sheet-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'sheet-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'sheet-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface antialiased">
+  <div class="min-h-[884px] flex flex-col bg-light-surface relative overflow-x-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Ambient 3D-Inspired Glassmorphism Backdrop -->
+    <div class="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
+      <div class="absolute -top-16 -left-12 w-64 h-64 rounded-full bg-ambient-cobalt/35 blur-3xl"></div>
+      <div class="absolute bottom-20 -right-12 w-72 h-72 rounded-full bg-ambient-tangerine/30 blur-3xl"></div>
+      <div class="absolute bottom-8 left-8 w-44 h-44 rounded-full bg-ambient-coral/20 blur-3xl"></div>
+    </div>
+
+    <!-- iOS Status Bar + Header -->
+    <header class="sticky top-0 z-20 bg-light-surface/75 backdrop-blur-2xl border-b border-light-outline-variant">
+      <div class="flex items-center justify-between px-page-margin pt-gutter-sm pb-gutter-xs" aria-hidden="true">
+        <span class="font-label text-label-sm text-light-on-surface tabular-nums" data-design-text-token="label-sm">9:41</span>
+        <div class="flex items-center gap-gutter-xs text-light-on-surface">
+          <span class="material-symbols-outlined text-[15px]">signal_cellular_alt</span>
+          <span class="material-symbols-outlined text-[15px]">wifi</span>
+          <span class="material-symbols-outlined text-[16px]">battery_full</span>
+        </div>
+      </div>
+
+      <div class="px-page-margin pt-gutter-xs pb-gutter-md flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-md">
+          <div class="flex flex-col">
+            <h1 class="font-headline text-headline-lg text-light-on-surface" data-design-text-token="headline-lg">High<span class="text-light-secondary">lights</span></h1>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">9 SAVED EXCERPTS</span>
+          </div>
+          <button type="button" aria-label="Export all notes" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest/80 backdrop-blur-xl text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">ios_share</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Export</span>
+          </button>
+        </div>
+
+        <!-- Filter Chips -->
+        <div class="flex items-center gap-gutter-sm overflow-x-auto pb-gutter-xs" role="group" aria-label="Filter highlights">
+          <button data-component-id="chip-filter-active" data-component-type="chip" data-component-variant="filter" data-kind="all" aria-pressed="true" type="button" class="hl-chip inline-flex items-center px-gutter-lg py-gutter-sm rounded-full bg-accent-lime text-on-accent-lime border border-accent-lime shrink-0">
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">All</span>
+          </button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" data-kind="note" aria-pressed="false" type="button" class="hl-chip inline-flex items-center px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-lowest/80 backdrop-blur-xl text-light-on-surface-variant border border-light-outline-variant shrink-0">
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">With Notes</span>
+          </button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" data-kind="bookmark" aria-pressed="false" type="button" class="hl-chip inline-flex items-center px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-lowest/80 backdrop-blur-xl text-light-on-surface-variant border border-light-outline-variant shrink-0">
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Bookmarks</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Highlights Feed -->
+    <main class="relative z-10 flex-1 px-page-margin pt-gutter-xl pb-28 flex flex-col gap-gutter-lg">
+
+      <!-- Highlight Card 1 -->
+      <article data-kind="note" class="hl-card p-gutter-xl rounded-2xl bg-light-surface-container-lowest/75 backdrop-blur-2xl border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Design Tokens at Scale</span>
+          <span class="font-mono text-mono-sm text-light-primary tabular-nums shrink-0" data-design-text-token="mono-sm">P. 14</span>
+        </div>
+
+        <blockquote class="p-gutter-md rounded-xl bg-highlight-tint border border-light-outline-variant font-body text-body-md text-light-on-surface text-pretty" data-design-text-token="body-md">
+          “Every seasonal theme update forces a coordinated release across four repositories.”
+        </blockquote>
+
+        <div class="flex items-start gap-gutter-sm px-gutter-xs">
+          <span class="material-symbols-outlined text-[16px] text-light-primary shrink-0 mt-0.5" aria-hidden="true">edit_note</span>
+          <p class="font-body text-body-sm text-light-on-surface-variant text-pretty" data-design-text-token="body-sm">
+            Check iOS Dynamic Type scaling before freezing v2.4 token names.
+          </p>
+        </div>
+
+        <footer class="flex items-center justify-between gap-gutter-md pt-gutter-xs border-t border-light-outline-variant">
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">Today · 10:42 AM</span>
+          <a href="#reader" class="font-label text-label-sm text-light-secondary" data-design-text-token="label-sm">Jump to Page</a>
+        </footer>
+      </article>
+
+      <!-- Highlight Card 2 -->
+      <article data-kind="bookmark" class="hl-card p-gutter-xl rounded-2xl bg-light-surface-container-lowest/75 backdrop-blur-2xl border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Q4 Grid Resilience Audit</span>
+          <span class="font-mono text-mono-sm text-light-secondary tabular-nums shrink-0" data-design-text-token="mono-sm">P. 19</span>
+        </div>
+
+        <blockquote class="p-gutter-md rounded-xl bg-light-surface-container-low/90 border border-light-outline-variant font-body text-body-md text-light-on-surface text-pretty" data-design-text-token="body-md">
+          “Substation battery buffers reduced peak-load curtailment events by 42% across coastal municipalities.”
+        </blockquote>
+
+        <footer class="flex items-center justify-between gap-gutter-md pt-gutter-xs border-t border-light-outline-variant">
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">Dec 23 · Bookmarked</span>
+          <a href="#reader" class="font-label text-label-sm text-light-secondary" data-design-text-token="label-sm">Jump to Page</a>
+        </footer>
+      </article>
+
+      <!-- Highlight Card 3 -->
+      <article data-kind="note" class="hl-card p-gutter-xl rounded-2xl bg-light-surface-container-lowest/75 backdrop-blur-2xl border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Transformer Attention Pruning</span>
+          <span class="font-mono text-mono-sm text-light-primary tabular-nums shrink-0" data-design-text-token="mono-sm">P. 08</span>
+        </div>
+
+        <blockquote class="p-gutter-md rounded-xl bg-highlight-tint border border-light-outline-variant font-body text-body-md text-light-on-surface text-pretty" data-design-text-token="body-md">
+          “Structured head pruning at 30% sparsity preserves perplexity within 0.4 points on long-context benchmarks.”
+        </blockquote>
+
+        <div class="flex items-start gap-gutter-sm px-gutter-xs">
+          <span class="material-symbols-outlined text-[16px] text-light-primary shrink-0 mt-0.5" aria-hidden="true">edit_note</span>
+          <p class="font-body text-body-sm text-light-on-surface-variant text-pretty" data-design-text-token="body-sm">
+            Compare against our on-device quantization baseline.
+          </p>
+        </div>
+
+        <footer class="flex items-center justify-between gap-gutter-md pt-gutter-xs border-t border-light-outline-variant">
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">Dec 21 · 4:15 PM</span>
+          <a href="#reader" class="font-label text-label-sm text-light-secondary" data-design-text-token="label-sm">Jump to Page</a>
+        </footer>
+      </article>
+
+    </main>
+
+    <!-- iOS Bottom Tab Bar -->
+    <nav aria-label="Main navigation" class="fixed bottom-0 left-0 right-0 z-30 bg-light-surface-container-lowest/80 backdrop-blur-2xl border-t border-light-outline-variant">
+      <div class="max-w-md mx-auto grid grid-cols-3 px-gutter-md pt-gutter-sm pb-gutter-xs">
+        <a href="#library" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-light-on-surface-variant hover:text-light-on-surface">
+          <span class="material-symbols-outlined text-[22px]">library_books</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Library</span>
+        </a>
+        <a href="#reader" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-light-on-surface-variant hover:text-light-on-surface">
+          <span class="material-symbols-outlined text-[22px]">menu_book</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Reader</span>
+        </a>
+        <a href="#highlights" aria-current="page" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-light-secondary">
+          <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;">ink_highlighter</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Highlights</span>
+        </a>
+      </div>
+      <!-- iOS Home Indicator -->
+      <div class="flex justify-center pb-gutter-sm pt-gutter-xs" aria-hidden="true">
+        <div class="w-32 h-1 rounded-full bg-light-on-surface/20"></div>
+      </div>
+    </nav>
+
+  </div>
+
+  <script>
+    (function () {
+      const chips = document.querySelectorAll('.hl-chip');
+      const cards = document.querySelectorAll('.hl-card');
+      chips.forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          const kind = chip.getAttribute('data-kind');
+          chips.forEach(function (c) {
+            const active = c === chip;
+            c.setAttribute('aria-pressed', String(active));
+            c.classList.toggle('bg-accent-lime', active);
+            c.classList.toggle('text-on-accent-lime', active);
+            c.classList.toggle('border-accent-lime', active);
+            c.classList.toggle('bg-light-surface-container-lowest/80', !active);
+            c.classList.toggle('text-light-on-surface-variant', !active);
+            c.classList.toggle('border-light-outline-variant', !active);
+          });
+          cards.forEach(function (card) {
+            card.hidden = !(kind === 'all' || card.getAttribute('data-kind') === kind);
+          });
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

@@ -17,7 +17,7 @@
     <string name="share_action">Share document</string>
     <string name="share_sheet_title">Share Document</string>
     <string name="share_file_title">Share %1$s File</string>
-    <string name="share_file_subtitle">Send the actual file via WhatsApp, email, Drive, or other apps</string>
+    <string name="share_file_subtitle">Send the actual file via WhatsApp, email, or other apps</string>
     <string name="share_text_title">Share Extracted Text</string>
     <string name="share_text_subtitle">Send plain text or OCR output to messages and notes</string>
     <string name="share_summary_title">Share Summary</string>

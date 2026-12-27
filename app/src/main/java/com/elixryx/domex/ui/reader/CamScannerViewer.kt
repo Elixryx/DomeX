@@ -41,12 +41,15 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -76,29 +79,39 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.elixryx.domex.data.tools.DocumentFilterEngine
+import com.elixryx.domex.data.tools.DocumentFilterMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
- * CamScanner-style real-time document enhancement filters rendered on GPU via ColorMatrix.
+ * CamScanner Magic Pro-grade document enhancement filters.
+ * Live viewers render the real pixel-level [DocumentFilterEngine] output (shadow removal,
+ * white balance, selective ink vibrance, and edge-safe sharpening) with instant GPU fallback.
  */
-enum class ScanFilter(val label: String, val swatchColor: Color) {
-    ORIGINAL("Original", Color(0xFFE5DFD3)),
-    MAGIC_COLOR("Magic Color", Color(0xFF22A06B)),
-    LIGHTEN("Lighten", Color(0xFFF6F7F9)),
-    GRAYSCALE("Gray", Color(0xFF8C949E)),
-    BW("B&W", Color(0xFF22272E));
+enum class ScanFilter(
+    val label: String,
+    val swatchColor: Color,
+    val mode: DocumentFilterMode,
+) {
+    ORIGINAL("Original", Color(0xFFE5DFD3), DocumentFilterMode.ORIGINAL),
+    MAGIC_COLOR("Magic Pro", Color(0xFF22A06B), DocumentFilterMode.MAGIC_COLOR),
+    LIGHTEN("Lighten", Color(0xFFF6F7F9), DocumentFilterMode.LIGHTEN),
+    GRAYSCALE("Gray", Color(0xFF8C949E), DocumentFilterMode.GRAYSCALE),
+    BW("B&W Pro", Color(0xFF22272E), DocumentFilterMode.BW);
 
+    /** Fast GPU placeholder matrix shown briefly while the real pixel-level bitmap finishes. */
     fun toColorFilter(): ColorFilter? = when (this) {
         ORIGINAL -> null
         MAGIC_COLOR -> ColorFilter.colorMatrix(
             ColorMatrix(
                 floatArrayOf(
-                    1.28f, 0f, 0f, 0f, -14f,
-                    0f, 1.28f, 0f, 0f, -14f,
-                    0f, 0f, 1.24f, 0f, -10f,
+                    1.34f, 0f, 0f, 0f, -16f,
+                    0f, 1.34f, 0f, 0f, -16f,
+                    0f, 0f, 1.30f, 0f, -12f,
                     0f, 0f, 0f, 1f, 0f,
                 )
             )
@@ -153,6 +166,7 @@ fun ContinuousPdfViewer(
     pageCount: Int,
     listState: LazyListState,
     scanFilter: ScanFilter,
+    filterStrength: Float = 1.0f,
     rotationDegrees: Int,
     topContentPaddingDp: Int,
     bottomContentPaddingDp: Int,
@@ -258,7 +272,9 @@ fun ContinuousPdfViewer(
                     pageIndex = pageIndex,
                     totalPages = pageCount,
                     rotationDegrees = rotationDegrees,
-                    colorFilter = colorFilter,
+                    scanFilter = scanFilter,
+                    filterStrength = filterStrength,
+                    fallbackColorFilter = colorFilter,
                     loadPage = loadPage,
                     getCachedPage = getCachedPage,
                 )
@@ -273,17 +289,30 @@ private fun PdfPaperSheetItem(
     pageIndex: Int,
     totalPages: Int,
     rotationDegrees: Int,
-    colorFilter: ColorFilter?,
+    scanFilter: ScanFilter,
+    filterStrength: Float,
+    fallbackColorFilter: ColorFilter?,
     loadPage: suspend (File, Int, Int) -> Bitmap?,
     getCachedPage: (File, Int, Int) -> Bitmap?,
 ) {
-    val targetWidth = 1440
+    val targetWidth = 1280
+    val strengthBucket = (filterStrength * 10f).roundToInt()
+    val filterKey = "${pdfFile.absolutePath}|${pdfFile.lastModified()}|$pageIndex|$targetWidth|${scanFilter.name}|$strengthBucket"
+
     var baseBitmap by remember(pdfFile.absolutePath, pdfFile.lastModified(), pageIndex) {
         mutableStateOf(getCachedPage(pdfFile, pageIndex, targetWidth))
     }
-    var displayBitmap by remember(baseBitmap, rotationDegrees) {
-        mutableStateOf(if (rotationDegrees % 360 == 0) baseBitmap else null)
+    var enhancedBitmap by remember(filterKey) {
+        mutableStateOf(
+            if (scanFilter == ScanFilter.ORIGINAL) null
+            else DocumentFilterEngine.getCachedFiltered(filterKey),
+        )
     }
+    var displayBitmap by remember(baseBitmap, enhancedBitmap, rotationDegrees) {
+        val active = if (scanFilter == ScanFilter.ORIGINAL) baseBitmap else (enhancedBitmap ?: baseBitmap)
+        mutableStateOf(if (rotationDegrees % 360 == 0) active else null)
+    }
+    val showingRealEnhanced = scanFilter != ScanFilter.ORIGINAL && enhancedBitmap != null && enhancedBitmap?.isRecycled == false
 
     LaunchedEffect(pdfFile.absolutePath, pdfFile.lastModified(), pageIndex) {
         if (baseBitmap == null || baseBitmap?.isRecycled == true) {
@@ -291,8 +320,27 @@ private fun PdfPaperSheetItem(
         }
     }
 
-    LaunchedEffect(baseBitmap, rotationDegrees) {
+    LaunchedEffect(baseBitmap, filterKey, scanFilter, strengthBucket) {
         val src = baseBitmap ?: return@LaunchedEffect
+        if (src.isRecycled) return@LaunchedEffect
+        if (scanFilter == ScanFilter.ORIGINAL) {
+            enhancedBitmap = null
+        } else {
+            enhancedBitmap = DocumentFilterEngine.getOrApplyFilteredPreview(
+                cacheKey = filterKey,
+                source = src,
+                mode = scanFilter.mode,
+                strength = strengthBucket / 10f,
+            )
+        }
+    }
+
+    LaunchedEffect(baseBitmap, enhancedBitmap, rotationDegrees) {
+        val src = if (scanFilter == ScanFilter.ORIGINAL) baseBitmap else (enhancedBitmap ?: baseBitmap)
+        if (src == null || src.isRecycled) {
+            displayBitmap = null
+            return@LaunchedEffect
+        }
         displayBitmap = if (rotationDegrees % 360 == 0) src else rotateBitmapCopy(src, rotationDegrees)
     }
 
@@ -323,7 +371,7 @@ private fun PdfPaperSheetItem(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "Page ${pageIndex + 1} of $totalPages",
                     contentScale = ContentScale.Fit,
-                    colorFilter = colorFilter,
+                    colorFilter = if (showingRealEnhanced) null else fallbackColorFilter,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -361,16 +409,27 @@ fun ScannedImageViewer(
     imageFile: File,
     title: String,
     scanFilter: ScanFilter,
+    filterStrength: Float = 1.0f,
     rotationDegrees: Int,
     loadImage: suspend (File) -> Bitmap?,
     onToggleChrome: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strengthBucket = (filterStrength * 10f).roundToInt()
+    val filterKey = "${imageFile.absolutePath}|${imageFile.lastModified()}|img|${scanFilter.name}|$strengthBucket"
+
     var rawBitmap by remember(imageFile.absolutePath, imageFile.lastModified()) {
         mutableStateOf<Bitmap?>(null)
     }
-    var displayBitmap by remember(rawBitmap, rotationDegrees) {
-        mutableStateOf(if (rotationDegrees % 360 == 0) rawBitmap else null)
+    var enhancedBitmap by remember(filterKey) {
+        mutableStateOf(
+            if (scanFilter == ScanFilter.ORIGINAL) null
+            else DocumentFilterEngine.getCachedFiltered(filterKey),
+        )
+    }
+    var displayBitmap by remember(rawBitmap, enhancedBitmap, rotationDegrees) {
+        val active = if (scanFilter == ScanFilter.ORIGINAL) rawBitmap else (enhancedBitmap ?: rawBitmap)
+        mutableStateOf(if (rotationDegrees % 360 == 0) active else null)
     }
     var loadFailed by remember(imageFile.absolutePath) { mutableStateOf(false) }
 
@@ -384,13 +443,33 @@ fun ScannedImageViewer(
         loadFailed = loaded == null
     }
 
-    LaunchedEffect(rawBitmap, rotationDegrees) {
+    LaunchedEffect(rawBitmap, filterKey, scanFilter, strengthBucket) {
         val src = rawBitmap ?: return@LaunchedEffect
+        if (src.isRecycled) return@LaunchedEffect
+        enhancedBitmap = if (scanFilter == ScanFilter.ORIGINAL) {
+            null
+        } else {
+            DocumentFilterEngine.getOrApplyFilteredPreview(
+                cacheKey = filterKey,
+                source = src,
+                mode = scanFilter.mode,
+                strength = strengthBucket / 10f,
+            )
+        }
+    }
+
+    LaunchedEffect(rawBitmap, enhancedBitmap, rotationDegrees) {
+        val src = if (scanFilter == ScanFilter.ORIGINAL) rawBitmap else (enhancedBitmap ?: rawBitmap)
+        if (src == null || src.isRecycled) return@LaunchedEffect
         displayBitmap = if (rotationDegrees % 360 == 0) src else rotateBitmapCopy(src, rotationDegrees)
+    }
+
+    LaunchedEffect(rotationDegrees) {
         scale = 1f
         offset = Offset.Zero
     }
 
+    val showingRealEnhanced = scanFilter != ScanFilter.ORIGINAL && enhancedBitmap != null && enhancedBitmap?.isRecycled == false
     val colorFilter = remember(scanFilter) { scanFilter.toColorFilter() }
 
     Box(
@@ -456,7 +535,7 @@ fun ScannedImageViewer(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
-                    colorFilter = colorFilter,
+                    colorFilter = if (showingRealEnhanced) null else colorFilter,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -473,73 +552,155 @@ fun ScannedImageViewer(
 }
 
 /**
- * Floating CamScanner-style horizontal filter bar (Original, Magic Color, Lighten, Gray, B&W).
+ * Floating CamScanner-style horizontal filter bar (Original, Magic Pro, Lighten, Gray, B&W Pro)
+ * with live intensity tuning and a direct "Save PDF" action.
  */
 @Composable
 fun ScanFilterStrip(
     selected: ScanFilter,
     onSelect: (ScanFilter) -> Unit,
+    filterStrength: Float = 1.0f,
+    onStrengthChange: (Float) -> Unit = {},
+    onSaveFilteredPdf: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = Color(0xEE181C22),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+        color = Color(0xF2151920),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoFixHigh,
-                contentDescription = "Filters",
-                tint = Color(0xFF36D399),
-                modifier = Modifier.size(18.dp),
-            )
-            ScanFilter.entries.forEach { filter ->
-                val isSelected = selected == filter
-                val borderColor by animateColorAsState(
-                    if (isSelected) Color(0xFF36D399) else Color.White.copy(alpha = 0.2f),
-                    label = "filterBorder",
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoFixHigh,
+                    contentDescription = "Filters",
+                    tint = Color(0xFF36D399),
+                    modifier = Modifier.size(18.dp),
                 )
-                Surface(
-                    onClick = { onSelect(filter) },
-                    color = if (isSelected) Color(0xFF1F3B31) else Color.White.copy(alpha = 0.08f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
-                    modifier = Modifier.testTag("scan_filter_${filter.name.lowercase()}"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ScanFilter.entries.forEach { filter ->
+                    val isSelected = selected == filter
+                    val borderColor by animateColorAsState(
+                        if (isSelected) Color(0xFF36D399) else Color.White.copy(alpha = 0.2f),
+                        label = "filterBorder",
+                    )
+                    Surface(
+                        onClick = { onSelect(filter) },
+                        color = if (isSelected) Color(0xFF1F3B31) else Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
+                        modifier = Modifier.testTag("scan_filter_${filter.name.lowercase()}"),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(CircleShape)
-                                .background(filter.swatchColor),
-                        )
-                        Text(
-                            text = filter.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                            color = if (isSelected) Color(0xFF7CF0C2) else Color.White.copy(alpha = 0.9f),
-                        )
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = Color(0xFF7CF0C2),
-                                modifier = Modifier.size(14.dp),
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(filter.swatchColor),
                             )
+                            Text(
+                                text = filter.label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (isSelected) Color(0xFF7CF0C2) else Color.White.copy(alpha = 0.9f),
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = Color(0xFF7CF0C2),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (selected != ScanFilter.ORIGINAL || onSaveFilteredPdf != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (selected != ScanFilter.ORIGINAL) {
+                        val levelLabel = when {
+                            filterStrength < 0.85f -> "Soft"
+                            filterStrength > 1.15f -> "Ultra"
+                            else -> "Pro"
+                        }
+                        Text(
+                            text = levelLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFF7CF0C2),
+                            modifier = Modifier.width(34.dp),
+                        )
+                        Slider(
+                            value = filterStrength,
+                            onValueChange = onStrengthChange,
+                            valueRange = 0.6f..1.4f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color(0xFF36D399),
+                                activeTrackColor = Color(0xFF36D399),
+                                inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .testTag("scan_filter_strength_slider"),
+                        )
+                    } else {
+                        Text(
+                            text = "Save document pages into one PDF",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.68f),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    if (onSaveFilteredPdf != null) {
+                        Surface(
+                            onClick = onSaveFilteredPdf,
+                            color = Color(0xFF22A06B),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.testTag("scan_filter_save_pdf_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PictureAsPdf,
+                                    contentDescription = "Save filtered PDF",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Save PDF",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                )
+                            }
                         }
                     }
                 }

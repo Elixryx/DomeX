@@ -72,6 +72,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,6 +110,8 @@ import com.elixryx.domex.ui.reader.ContinuousPdfViewer
 import com.elixryx.domex.ui.reader.FloatingPagePill
 import com.elixryx.domex.ui.reader.PageGridSheet
 import com.elixryx.domex.ui.reader.PagedTextReader
+import com.elixryx.domex.ui.reader.SaveFilteredPdfRequest
+import com.elixryx.domex.ui.reader.SaveFilteredPdfSheet
 import com.elixryx.domex.ui.reader.ScanFilter
 import com.elixryx.domex.ui.AiTaskState
 import com.elixryx.domex.ui.reader.ScanFilterStrip
@@ -119,7 +122,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import java.io.File
 
-private enum class ActiveReaderSheet { NONE, INSIGHTS, SUMMARY, TRANSLATE, QA, APPEARANCE, AI_HUB, PAGE_GRID, SHARE }
+private enum class ActiveReaderSheet { NONE, INSIGHTS, SUMMARY, TRANSLATE, QA, APPEARANCE, AI_HUB, PAGE_GRID, SHARE, SAVE_FILTERED_PDF }
 
 @OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
@@ -156,6 +159,8 @@ fun ReaderScreen(
     onExportAudio: () -> Unit,
     onShareText: (String) -> Unit,
     onShareFile: (File, String, String) -> Unit,
+    onSaveFilteredPdf: (SaveFilteredPdfRequest, onDone: () -> Unit) -> Unit = { _, done -> done() },
+    busyTaskText: String? = null,
     onMoveToVault: (() -> Unit)? = null,
     onPanicLock: (() -> Unit)? = null,
 ) {
@@ -176,6 +181,7 @@ fun ReaderScreen(
     var selectedSectionForAnn by remember { mutableStateOf<DocumentSection?>(null) }
 
     var scanFilter by remember(record?.id) { mutableStateOf(ScanFilter.ORIGINAL) }
+    var filterStrength by remember(record?.id) { mutableFloatStateOf(1.0f) }
     var rotationDegrees by remember(record?.id) { mutableIntStateOf(0) }
     var textSheetPage by remember { mutableIntStateOf(0) }
     var textSheetCount by remember { mutableIntStateOf(1) }
@@ -242,9 +248,10 @@ fun ReaderScreen(
                     pageCount = parsed.pageCount.coerceAtLeast(1),
                     listState = pdfListState,
                     scanFilter = scanFilter,
+                    filterStrength = filterStrength,
                     rotationDegrees = rotationDegrees,
                     topContentPaddingDp = 104,
-                    bottomContentPaddingDp = 112,
+                    bottomContentPaddingDp = 128,
                     loadPage = loadPdfPageCached,
                     getCachedPage = getCachedPdfPage,
                     onVisiblePageChanged = onVisiblePdfPageChanged,
@@ -259,6 +266,7 @@ fun ReaderScreen(
                     imageFile = activeFile,
                     title = record?.title ?: parsed.title,
                     scanFilter = scanFilter,
+                    filterStrength = filterStrength,
                     rotationDegrees = rotationDegrees,
                     loadImage = loadScannedImage,
                     onToggleChrome = {
@@ -413,6 +421,14 @@ fun ReaderScreen(
                                 },
                             )
                             if (supportsVisualPages) {
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
+                                    text = { Text("Save Filtered PDF…") },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        activeSheet = ActiveReaderSheet.SAVE_FILTERED_PDF
+                                    },
+                                )
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.RotateRight, null) },
                                     text = { Text("Rotate View 90°") },
@@ -587,7 +603,7 @@ fun ReaderScreen(
 
         // 3. FLOATING PAGE COUNTER PILL (Always accessible in multi-page docs!)
         if (parsed != null && !parsed.encrypted && parsed.format != DocumentFormat.IMAGE) {
-            val pillBottomPad = if (chromeVisible) (if (showFilterStrip && isVisualPageMode) 152.dp else 94.dp) else 28.dp
+            val pillBottomPad = if (chromeVisible) (if (showFilterStrip && isVisualPageMode) 204.dp else 94.dp) else 28.dp
             FloatingPagePill(
                 currentPageOneBased = if (isVisualPageMode) (state.currentPdfPage + 1) else (textSheetPage + 1),
                 totalPages = if (isVisualPageMode) parsed.pageCount.coerceAtLeast(1) else textSheetCount.coerceAtLeast(1),
@@ -621,6 +637,9 @@ fun ReaderScreen(
                     ScanFilterStrip(
                         selected = scanFilter,
                         onSelect = { scanFilter = it },
+                        filterStrength = filterStrength,
+                        onStrengthChange = { filterStrength = it },
+                        onSaveFilteredPdf = { activeSheet = ActiveReaderSheet.SAVE_FILTERED_PDF },
                     )
                 }
 
@@ -690,7 +709,16 @@ fun ReaderScreen(
                                 accent = camGreen,
                                 onClick = { rotationDegrees = (rotationDegrees + 90) % 360 },
                             )
-                            if (parsed.format == DocumentFormat.PDF) {
+                            if (scanFilter != ScanFilter.ORIGINAL || rotationDegrees != 0) {
+                                DockButton(
+                                    icon = Icons.Rounded.FileDownload,
+                                    label = "Save PDF",
+                                    active = true,
+                                    darkBar = true,
+                                    accent = camGreen,
+                                    onClick = { activeSheet = ActiveReaderSheet.SAVE_FILTERED_PDF },
+                                )
+                            } else if (parsed.format == DocumentFormat.PDF) {
                                 DockButton(
                                     icon = Icons.Rounded.GridView,
                                     label = "Pages",
@@ -846,6 +874,24 @@ fun ReaderScreen(
             onFontSizeChange = onFontSizeChange,
             onDismiss = { activeSheet = ActiveReaderSheet.NONE },
         )
+        ActiveReaderSheet.SAVE_FILTERED_PDF -> if (parsed != null && activeFile != null) {
+            SaveFilteredPdfSheet(
+                documentTitle = record?.title ?: parsed.title,
+                isPdf = parsed.format == DocumentFormat.PDF,
+                totalPages = parsed.pageCount.coerceAtLeast(1),
+                currentPageIndex = state.currentPdfPage,
+                initialFilter = scanFilter,
+                initialStrength = filterStrength,
+                initialRotation = rotationDegrees,
+                busyText = busyTaskText,
+                onConfirm = { request ->
+                    onSaveFilteredPdf(request) {
+                        activeSheet = ActiveReaderSheet.NONE
+                    }
+                },
+                onDismiss = { activeSheet = ActiveReaderSheet.NONE },
+            )
+        }
         ActiveReaderSheet.NONE -> Unit
     }
 

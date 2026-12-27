@@ -670,4 +670,177 @@ object PdfToolkitEngine {
         }
         count
     }
+
+    fun parsePageIndices(spec: String, totalPages: Int): List<Int> = parsePageSpec(spec, totalPages)
+
+    /**
+     * Renders selected pages of a PDF, applies the real pixel-level [filterMode] (e.g. Magic Color Pro),
+     * rotates if requested, and writes all enhanced pages into a single crisp PDF file.
+     */
+    suspend fun saveFilteredPdf(
+        source: File,
+        pageIndices: List<Int>,
+        filterMode: DocumentFilterMode,
+        strength: Float,
+        rotateDegrees: Int,
+        targetWidth: Int,
+        jpegQuality: Int,
+        outFile: File,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Int = withContext(Dispatchers.IO) {
+        val safeQuality = jpegQuality.coerceIn(45, 95)
+        val safeWidth = targetWidth.coerceIn(800, 1800)
+        val doc = PdfDocument()
+        var written = 0
+        try {
+            ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    val totalPdfPages = renderer.pageCount
+                    require(totalPdfPages > 0) { "This PDF has no renderable pages." }
+                    val pages = pageIndices.filter { it in 0 until totalPdfPages }
+                        .ifEmpty { (0 until totalPdfPages).toList() }
+
+                    pages.forEachIndexed { idx, pageIndex ->
+                        onProgress(idx + 1, pages.size)
+                        val raw = renderPageBitmap(renderer, pageIndex, targetWidth = safeWidth, rotateDegrees = rotateDegrees)
+                        val enhanced = try {
+                            if (filterMode == DocumentFilterMode.ORIGINAL) {
+                                raw
+                            } else {
+                                DocumentFilterEngine.applyFilter(raw, filterMode, strength).also {
+                                    if (it !== raw) raw.recycle()
+                                }
+                            }
+                        } catch (e: Exception) {
+                            raw.recycle()
+                            throw e
+                        }
+
+                        val jpegBytes = ByteArrayOutputStream().use { baos ->
+                            enhanced.compress(Bitmap.CompressFormat.JPEG, safeQuality, baos)
+                            baos.toByteArray()
+                        }
+                        val decoded = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size) ?: enhanced
+
+                        written++
+                        val pageInfo = PdfDocument.PageInfo.Builder(decoded.width, decoded.height, written).create()
+                        val page = doc.startPage(pageInfo)
+                        page.canvas.drawColor(Color.WHITE)
+                        page.canvas.drawBitmap(decoded, 0f, 0f, null)
+                        doc.finishPage(page)
+
+                        if (decoded !== enhanced) decoded.recycle()
+                        enhanced.recycle()
+                    }
+                }
+            }
+            if (written == 0) error("No pages were written to the filtered PDF.")
+            FileOutputStream(outFile).use { doc.writeTo(it) }
+            written
+        } finally {
+            doc.close()
+        }
+    }
+
+    /**
+     * Enhances one or more scanned/gallery images using [filterMode] (e.g. Magic Color Pro)
+     * and bundles every page into ONE crisp multi-page PDF file.
+     */
+    suspend fun imagesToFilteredPdf(
+        imageFiles: List<File>,
+        filterMode: DocumentFilterMode,
+        strength: Float,
+        rotateDegrees: Int = 0,
+        targetWidth: Int = 1400,
+        jpegQuality: Int = 85,
+        outFile: File,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Int = withContext(Dispatchers.IO) {
+        require(imageFiles.isNotEmpty()) { "Select at least one image." }
+        val safeQuality = jpegQuality.coerceIn(45, 95)
+        val safeMaxDim = targetWidth.coerceIn(800, 1920)
+        val doc = PdfDocument()
+        var written = 0
+        try {
+            imageFiles.forEachIndexed { idx, file ->
+                if (!file.exists()) return@forEachIndexed
+                onProgress(idx + 1, imageFiles.size)
+
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > safeMaxDim || bounds.outHeight / sample > safeMaxDim) {
+                    sample *= 2
+                }
+                val decodedRaw = BitmapFactory.decodeFile(
+                    file.absolutePath,
+                    BitmapFactory.Options().apply { inSampleSize = sample },
+                ) ?: return@forEachIndexed
+
+                val rotated = if (rotateDegrees % 360 != 0) {
+                    DocumentFilterEngine.rotateBitmapCopy(decodedRaw, rotateDegrees).also {
+                        if (it !== decodedRaw) decodedRaw.recycle()
+                    }
+                } else {
+                    decodedRaw
+                }
+
+                // Scale cleanly if decoded bitmap is still slightly larger than targetWidth on longest edge
+                val longest = maxOf(rotated.width, rotated.height)
+                val sized = if (longest > safeMaxDim) {
+                    val ratio = safeMaxDim.toFloat() / longest
+                    val sw = (rotated.width * ratio).toInt().coerceAtLeast(1)
+                    val sh = (rotated.height * ratio).toInt().coerceAtLeast(1)
+                    Bitmap.createScaledBitmap(rotated, sw, sh, true).also {
+                        if (it !== rotated) rotated.recycle()
+                    }
+                } else {
+                    rotated
+                }
+
+                val enhanced = if (filterMode == DocumentFilterMode.ORIGINAL) {
+                    sized
+                } else {
+                    DocumentFilterEngine.applyFilter(sized, filterMode, strength).also {
+                        if (it !== sized) sized.recycle()
+                    }
+                }
+
+                val jpegBytes = ByteArrayOutputStream().use { baos ->
+                    enhanced.compress(Bitmap.CompressFormat.JPEG, safeQuality, baos)
+                    baos.toByteArray()
+                }
+                val finalBmp = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size) ?: enhanced
+
+                // Fit page cleanly with balanced CamScanner-style proportions (preserve orientation)
+                val isLandscape = finalBmp.width > finalBmp.height
+                val pageW = if (isLandscape) 1528 else 1080
+                val pageH = if (isLandscape) 1080 else 1528
+                written++
+                val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, written).create()
+                val page = doc.startPage(pageInfo)
+                val canvas = page.canvas
+                canvas.drawColor(Color.WHITE)
+
+                val margin = 24f
+                val maxW = pageW - margin * 2
+                val maxH = pageH - margin * 2
+                val fitScale = minOf(maxW / finalBmp.width.coerceAtLeast(1), maxH / finalBmp.height.coerceAtLeast(1))
+                val drawW = finalBmp.width * fitScale
+                val drawH = finalBmp.height * fitScale
+                val left = (pageW - drawW) / 2f
+                val top = (pageH - drawH) / 2f
+                canvas.drawBitmap(finalBmp, null, RectF(left, top, left + drawW, top + drawH), Paint(Paint.FILTER_BITMAP_FLAG))
+
+                doc.finishPage(page)
+                if (finalBmp !== enhanced) finalBmp.recycle()
+                enhanced.recycle()
+            }
+            if (written == 0) error("None of the selected images could be processed.")
+            FileOutputStream(outFile).use { doc.writeTo(it) }
+            written
+        } finally {
+            doc.close()
+        }
+    }
 }

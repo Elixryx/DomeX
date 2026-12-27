@@ -16,8 +16,8 @@ android {
     applicationId = "com.elixryx.domex"
     minSdk = 24
     targetSdk = 36
-    versionCode = 4
-    versionName = "1.3.0"
+    versionCode = 3
+    versionName = "1.2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -72,6 +72,7 @@ android {
     resources {
       excludes += setOf(
         "META-INF/DEPENDENCIES",
+        "META-INF/INDEX.LIST",
         "META-INF/LICENSE",
         "META-INF/LICENSE.txt",
         "META-INF/NOTICE",
@@ -124,16 +125,26 @@ dependencies {
   implementation(libs.firebase.ai)
   // implementation(libs.firebase.firestore)
   // implementation(libs.firebase.auth)
-  implementation(libs.androidx.credentials)
-  implementation(libs.androidx.credentials.play.services)
-  implementation(libs.googleid)
-  implementation(libs.play.services.auth)
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.pdfbox.android)
   implementation(libs.mlkit.text.recognition)
+  // Google Drive REST API v3 & Google Sign-In
+  implementation("com.google.apis:google-api-services-drive:v3-rev20240509-2.0.0") {
+    exclude(group = "org.apache.httpcomponents")
+  }
+  implementation("com.google.api-client:google-api-client:2.0.0") {
+    exclude(group = "org.apache.httpcomponents")
+  }
+  implementation("com.google.api-client:google-api-client-android:2.0.0") {
+    exclude(group = "org.apache.httpcomponents")
+  }
+  implementation("com.google.http-client:google-http-client-gson:1.43.3") {
+    exclude(group = "org.apache.httpcomponents")
+  }
+  implementation("com.google.android.gms:play-services-auth:20.7.0")
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

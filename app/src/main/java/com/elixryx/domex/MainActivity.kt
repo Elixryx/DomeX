@@ -20,22 +20,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.credentials.ClearCredentialStateRequest
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialException
-import androidx.credentials.exceptions.NoCredentialException
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.common.api.Scope
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,20 +62,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
-import com.elixryx.domex.data.cloud.GoogleDriveService
-import com.elixryx.domex.ui.components.formatFileSize
-import com.elixryx.domex.ui.components.MonoMetaLabel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -149,6 +127,8 @@ import com.elixryx.domex.data.security.BiometricStatus
 import com.elixryx.domex.data.security.SecurityVaultManager
 import com.elixryx.domex.data.tts.TtsManager
 import com.elixryx.domex.ui.FolioViewModel
+import com.elixryx.domex.ui.components.GoogleDriveSyncDialog
+import com.elixryx.domex.ui.reader.ScanToFilteredPdfSheet
 import com.elixryx.domex.ui.screens.CompareScreen
 import com.elixryx.domex.ui.screens.LibraryScreen
 import com.elixryx.domex.ui.screens.LockOverlayScreen
@@ -157,6 +137,10 @@ import com.elixryx.domex.ui.screens.SecurityScreen
 import com.elixryx.domex.ui.screens.SettingsScreen
 import com.elixryx.domex.ui.screens.ToolsScreen
 import com.elixryx.domex.ui.theme.FolioTheme
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -428,7 +412,6 @@ private fun DomeXApp(
     val importing by viewModel.importing.collectAsStateWithLifecycle()
     val scanningFolders by viewModel.scanningFolders.collectAsStateWithLifecycle()
     val scanStatusText by viewModel.scanStatusText.collectAsStateWithLifecycle()
-    val googleAccountState by viewModel.googleAccountState.collectAsStateWithLifecycle()
     val busyTask by viewModel.busyTask.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val compareDocA by viewModel.compareDocA.collectAsStateWithLifecycle()
@@ -436,6 +419,8 @@ private fun DomeXApp(
     val compareAiState by viewModel.compareAiState.collectAsStateWithLifecycle()
     val incomingUri by incomingUriFlow.collectAsStateWithLifecycle()
     val pendingUpdate by pendingUpdateFlow.collectAsStateWithLifecycle()
+    val googleAccountState by viewModel.googleAccountState.collectAsStateWithLifecycle()
+    val pendingDriveAuthIntent by viewModel.pendingDriveAuthIntent.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(DomeXTab.LIBRARY) }
     var inReader by rememberSaveable { mutableStateOf(false) }
@@ -450,6 +435,7 @@ private fun DomeXApp(
 
     var pendingExportText by remember { mutableStateOf("") }
     var pendingExportFile by remember { mutableStateOf<File?>(null) }
+    var pendingScanUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     val allDocs = (docsState as? UiState.Success)?.data.orEmpty()
     val vaultDocs = remember(allDocs) { allDocs.filter { it.inVault } }
@@ -580,140 +566,59 @@ private fun DomeXApp(
         }
     }
 
-    // Google Drive OAuth2 Authorization launcher (least-privilege drive.file scope)
-    val driveAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult(),
+
+    // Google Sign-In launcher requesting https://www.googleapis.com/auth/drive.file
+    val googleSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null && activity != null) {
-            try {
-                val authResult = Identity.getAuthorizationClient(activity)
-                    .getAuthorizationResultFromIntent(result.data!!)
-                val token = authResult.accessToken
-                if (!token.isNullOrBlank()) {
-                    viewModel.onDriveAccessTokenReady(token)
-                } else {
-                    scope.launch { snackbarHostState.showSnackbar("Could not retrieve Google Drive access token.") }
-                }
-            } catch (e: Exception) {
-                scope.launch { snackbarHostState.showSnackbar("Drive authorization failed: ${e.localizedMessage ?: "unknown error"}") }
+        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+        try {
+            val account = task.getResult(ApiException::class.java)
+            if (account != null) {
+                viewModel.onGoogleSignInSuccess(account)
+            } else {
+                viewModel.onGoogleSignInError("Google Sign-In returned no account.")
             }
+        } catch (e: ApiException) {
+            val msg = when (e.statusCode) {
+                GoogleSignInStatusCodes.SIGN_IN_CANCELLED, CommonStatusCodes.CANCELED ->
+                    "Google Sign-In cancelled."
+                CommonStatusCodes.NETWORK_ERROR ->
+                    "Network error during Google Sign-In. Check your connection."
+                CommonStatusCodes.DEVELOPER_ERROR ->
+                    "Google Sign-In configuration error (10). Verify SHA-1 fingerprint for com.elixryx.domex in Firebase / Google Cloud Console."
+                else ->
+                    "Google Sign-In failed (${e.statusCode}). Please try again."
+            }
+            viewModel.onGoogleSignInError(msg)
+        }
+    }
+
+    // Recoverable OAuth consent launcher for UserRecoverableAuthIOException
+    val driveRecoverableAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.refreshDriveFiles()
         } else {
-            scope.launch { snackbarHostState.showSnackbar("Google Drive permission cancelled.") }
+            viewModel.onGoogleSignInError("Google Drive permission was denied.")
         }
     }
 
-    fun authorizeGoogleDrive() {
-        val hostActivity = activity ?: return
-        val request = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(GoogleDriveService.DRIVE_FILE_SCOPE)))
-            .build()
-        Identity.getAuthorizationClient(hostActivity)
-            .authorize(request)
-            .addOnSuccessListener { result ->
-                if (result.hasResolution()) {
-                    val pendingIntent = result.pendingIntent
-                    if (pendingIntent != null) {
-                        driveAuthLauncher.launch(
-                            IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
-                        )
-                    }
-                } else {
-                    val token = result.accessToken
-                    if (!token.isNullOrBlank()) {
-                        viewModel.onDriveAccessTokenReady(token)
-                    }
-                }
-            }
-            .addOnFailureListener { e ->
-                scope.launch {
-                    snackbarHostState.showSnackbar("Drive sign-in unavailable: ${e.localizedMessage ?: "check Google Play services"}")
-                }
-            }
-    }
-
-    fun startGoogleSignIn() {
-        val hostActivity = activity ?: return
-        scope.launch {
-            val webClientIdRes = context.resources.getIdentifier(
-                "default_web_client_id",
-                "string",
-                context.packageName,
-            )
-            if (webClientIdRes == 0) {
-                authorizeGoogleDrive()
-                return@launch
-            }
-            val serverClientId = context.getString(webClientIdRes)
-            val credentialManager = CredentialManager.create(hostActivity)
-            val startMs = System.currentTimeMillis()
-            try {
-                // Prefer standard Google ID Credential flow first (works smoothly across Android 11–16)
-                val googleIdOption = GetGoogleIdOption.Builder()
-                    .setFilterByAuthorizedAccounts(false)
-                    .setAutoSelectEnabled(false)
-                    .setServerClientId(serverClientId)
-                    .build()
-                val req = GetCredentialRequest.Builder()
-                    .addCredentialOption(googleIdOption)
-                    .build()
-                val response = credentialManager.getCredential(hostActivity, req)
-                val cred = response.credential
-                if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
-                    viewModel.onGoogleSignedIn(
-                        email = googleCred.id,
-                        displayName = googleCred.displayName.orEmpty(),
-                    )
-                }
-                authorizeGoogleDrive()
-            } catch (_: NoCredentialException) {
-                // No credential returned from One Tap — fall back directly to Drive OAuth consent
-                authorizeGoogleDrive()
-            } catch (_: GetCredentialCancellationException) {
-                val elapsedMs = System.currentTimeMillis() - startMs
-                if (elapsedMs < 1500L) {
-                    // Rapid system dismissal usually indicates Play Services/SHA-1 mismatch on One Tap;
-                    // fall back directly to Google Drive OAuth authorization (which also resolves email).
-                    authorizeGoogleDrive()
-                } else {
-                    snackbarHostState.showSnackbar("Google sign-in cancelled.")
-                }
-            } catch (_: GetCredentialException) {
-                // Try explicit Sign-In with Google button option, then fallback to Drive OAuth
-                try {
-                    val buttonOption = GetSignInWithGoogleOption.Builder(serverClientId).build()
-                    val fallbackReq = GetCredentialRequest.Builder()
-                        .addCredentialOption(buttonOption)
-                        .build()
-                    val response = credentialManager.getCredential(hostActivity, fallbackReq)
-                    val cred = response.credential
-                    if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                        val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
-                        viewModel.onGoogleSignedIn(
-                            email = googleCred.id,
-                            displayName = googleCred.displayName.orEmpty(),
-                        )
-                    }
-                    authorizeGoogleDrive()
-                } catch (_: GetCredentialCancellationException) {
-                    authorizeGoogleDrive()
-                } catch (_: Exception) {
-                    authorizeGoogleDrive()
-                }
-            } catch (e: Exception) {
-                authorizeGoogleDrive()
-            }
+    LaunchedEffect(pendingDriveAuthIntent) {
+        val intent = pendingDriveAuthIntent ?: return@LaunchedEffect
+        viewModel.clearPendingDriveAuthIntent()
+        try {
+            driveRecoverableAuthLauncher.launch(intent)
+        } catch (e: Exception) {
+            viewModel.onGoogleSignInError(e.localizedMessage ?: "Unable to open Google Drive permission prompt.")
         }
     }
 
-    fun signOutGoogleAccount() {
-        viewModel.signOutGoogle()
-        scope.launch {
-            try {
-                CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
-            } catch (_: Exception) {
-                // Ignore if Credential Manager state is already empty
-            }
+    fun openGoogleDriveDialog() {
+        showGoogleDriveDialog = true
+        if (googleAccountState.signedIn) {
+            viewModel.refreshDriveFiles()
         }
     }
 
@@ -740,11 +645,23 @@ private fun DomeXApp(
         if (uri != null) viewModel.importDocuments(listOf(uri))
     }
 
-    // Zero-permission Multi Photo Picker for Images -> PDF
+    // Zero-permission Multi Photo Picker for Images -> Magic Pro Filtered PDF
     val pickImagesForPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25),
     ) { uris ->
-        if (uris.isNotEmpty()) viewModel.runImagesToPdf(uris)
+        if (uris.isNotEmpty()) {
+            pendingScanUris = uris
+        }
+    }
+
+    // Zero-permission Multi Photo Picker to append more pages inside the scan-to-PDF sheet
+    val addMoreScanImagesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val combined = (pendingScanUris + uris).distinct()
+            pendingScanUris = combined
+        }
     }
 
     // SAF text export launchers (Markdown, HTML, TXT)
@@ -775,6 +692,19 @@ private fun DomeXApp(
     // SAF ZIP export launcher (PDF->JPG ZIP, Batch ZIP)
     val exportZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        val src = pendingExportFile
+        pendingExportFile = null
+        if (uri != null && src != null) {
+            viewModel.writeExportFileToUri(uri, src, deleteAfter = true)
+        } else {
+            src?.delete()
+        }
+    }
+
+    // SAF PDF export launcher (Filtered PDF Save Copy to Device)
+    val exportPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf"),
     ) { uri ->
         val src = pendingExportFile
         pendingExportFile = null
@@ -906,6 +836,17 @@ private fun DomeXApp(
                 },
                 onShareText = ::sharePlainText,
                 onShareFile = ::shareDocumentFile,
+                onSaveFilteredPdf = { request, onDone ->
+                    viewModel.saveFilteredReaderPdf(
+                        request = request,
+                        onExportReady = { file, name ->
+                            pendingExportFile = file
+                            exportPdfLauncher.launch(name)
+                        },
+                        onDone = onDone,
+                    )
+                },
+                busyTaskText = busyTask,
                 onMoveToVault = {
                     readerState.record?.let {
                         viewModel.moveDocumentToVault(it)
@@ -1015,21 +956,15 @@ private fun DomeXApp(
                                 scanningFolders = scanningFolders,
                                 scanStatusText = scanStatusText,
                                 hasSavedFolder = hasSavedFolder,
-                                googleAccountState = googleAccountState,
                                 hasPinSet = hasAnyLock,
                                 vaultCount = vaultDocs.size,
+                                driveSignedIn = googleAccountState.signedIn,
                                 onImportDocs = { openDocsLauncher.launch(arrayOf("*/*")) },
                                 onRequestFolderAccess = {
                                     if (hasAllFilesAccess) {
                                         viewModel.scanDeviceStorageFolders(force = true)
                                     } else {
                                         showFolderAccessDialog = true
-                                    }
-                                },
-                                onOpenGoogleDrive = { showGoogleDriveDialog = true },
-                                onBackupDocToDrive = { doc ->
-                                    viewModel.backupSingleDocumentToDrive(doc) {
-                                        if (googleAccountState.signedIn) authorizeGoogleDrive() else startGoogleSignIn()
                                     }
                                 },
                                 onScanImageOcr = {
@@ -1053,6 +988,14 @@ private fun DomeXApp(
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onLockDocument = viewModel::lockDocumentWithPassword,
                                 onMoveToVault = viewModel::moveDocumentToVault,
+                                onUploadToDrive = { doc ->
+                                    if (!googleAccountState.signedIn) {
+                                        openGoogleDriveDialog()
+                                    } else {
+                                        viewModel.uploadDocumentToDrive(doc)
+                                    }
+                                },
+                                onOpenGoogleDrive = ::openGoogleDriveDialog,
                                 onDeleteDocument = viewModel::secureDeleteDocument,
                                 onPanicLock = { viewModel.lockAppNow() },
                                 onOpenSecurityTab = { currentTab = DomeXTab.SECURITY },
@@ -1169,22 +1112,10 @@ private fun DomeXApp(
                                 prefs = prefs,
                                 isDefaultReader = isDefaultReader,
                                 hasAllFilesAccess = hasAllFilesAccess,
-                                googleAccountState = googleAccountState,
+                                googleState = googleAccountState,
                                 onSetDefaultReader = { DefaultReaderHelper.openDefaultReaderSettings(context) },
                                 onRequestAllFilesAccess = { requestDeviceStorageAccess() },
-                                onGoogleSignIn = { startGoogleSignIn() },
-                                onGoogleSignOut = { signOutGoogleAccount() },
-                                onToggleDriveAutoBackup = viewModel::toggleDriveAutoBackup,
-                                onBackupAllToDrive = {
-                                    viewModel.backupAllDocumentsToDrive {
-                                        if (googleAccountState.signedIn) authorizeGoogleDrive() else startGoogleSignIn()
-                                    }
-                                },
-                                onRestoreFromDrive = {
-                                    viewModel.restoreFromGoogleDrive {
-                                        if (googleAccountState.signedIn) authorizeGoogleDrive() else startGoogleSignIn()
-                                    }
-                                },
+                                onOpenGoogleDrive = ::openGoogleDriveDialog,
                                 onThemeChange = viewModel::updateTheme,
                                 onFontChange = viewModel::updateFont,
                                 onFontSizeChange = viewModel::updateFontSize,
@@ -1265,113 +1196,34 @@ private fun DomeXApp(
             )
         }
 
-        if (showGoogleDriveDialog) {
-            AlertDialog(
-                onDismissRequest = { showGoogleDriveDialog = false },
-                title = { Text("Google Drive Storage") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (!googleAccountState.signedIn) {
-                            Text(
-                                text = "Sign in with your Google account to safely back up and store your documents inside a private \"DomeX Documents\" folder in your own Google Drive space.",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        } else {
-                            Text(
-                                text = googleAccountState.email.ifBlank { googleAccountState.displayName },
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                            if (googleAccountState.storageLimitBytes > 0L) {
-                                val pct = (googleAccountState.storageUsedBytes.toFloat() / googleAccountState.storageLimitBytes.toFloat()).coerceIn(0f, 1f)
-                                MonoMetaLabel(
-                                    text = "USED: ${formatFileSize(googleAccountState.storageUsedBytes)} / ${formatFileSize(googleAccountState.storageLimitBytes)}",
-                                    color = MaterialTheme.colorScheme.secondary,
-                                )
-                                LinearProgressIndicator(
-                                    progress = { pct },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(6.dp)),
-                                )
-                            }
-                            if (!googleAccountState.statusText.isNullOrBlank()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    if (googleAccountState.backupBusy) {
-                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                    }
-                                    Text(
-                                        text = googleAccountState.statusText.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Button(
-                                    onClick = {
-                                        viewModel.backupAllDocumentsToDrive { authorizeGoogleDrive() }
-                                    },
-                                    enabled = !googleAccountState.backupBusy,
-                                    shape = RoundedCornerShape(999.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("Backup")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        viewModel.restoreFromGoogleDrive { authorizeGoogleDrive() }
-                                    },
-                                    enabled = !googleAccountState.backupBusy,
-                                    shape = RoundedCornerShape(999.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("Restore")
-                                }
-                            }
-                        }
-                    }
+        if (pendingScanUris.isNotEmpty()) {
+            ScanToFilteredPdfSheet(
+                uris = pendingScanUris,
+                onAddMore = {
+                    addMoreScanImagesLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
                 },
-                confirmButton = {
-                    if (!googleAccountState.signedIn) {
-                        Button(
-                            onClick = {
-                                showGoogleDriveDialog = false
-                                startGoogleSignIn()
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.testTag("drive_dialog_signin_button"),
-                        ) {
-                            Text("Sign in with Google")
-                        }
-                    } else {
-                        TextButton(onClick = { showGoogleDriveDialog = false }) {
-                            Text("Done")
-                        }
-                    }
+                onUpdateUris = { updated ->
+                    pendingScanUris = updated
                 },
-                dismissButton = {
-                    if (googleAccountState.signedIn) {
-                        TextButton(
-                            onClick = {
-                                signOutGoogleAccount()
-                                showGoogleDriveDialog = false
-                            },
-                        ) {
-                            Text("Sign Out")
-                        }
-                    } else {
-                        TextButton(onClick = { showGoogleDriveDialog = false }) {
-                            Text("Later")
-                        }
-                    }
+                onSaveToPdf = { uris, fileName, filter, strength, rotationDegrees, quality, exportToDevice ->
+                    pendingScanUris = emptyList()
+                    viewModel.runImagesToFilteredPdf(
+                        uris = uris,
+                        fileName = fileName,
+                        filter = filter,
+                        strength = strength,
+                        rotationDegrees = rotationDegrees,
+                        quality = quality,
+                        exportToDevice = exportToDevice,
+                        onExportReady = { file, name ->
+                            pendingExportFile = file
+                            exportPdfLauncher.launch(name)
+                        },
+                    )
                 },
+                onDismiss = { pendingScanUris = emptyList() },
             )
         }
 
@@ -1412,6 +1264,25 @@ private fun DomeXApp(
                         Text("Later")
                     }
                 },
+            )
+        }
+        if (showGoogleDriveDialog) {
+            GoogleDriveSyncDialog(
+                state = googleAccountState,
+                localDocCount = allDocs.count { !it.inVault && !it.fileLocked },
+                onSignIn = {
+                    try {
+                        googleSignInLauncher.launch(viewModel.driveService.buildSignInClient().signInIntent)
+                    } catch (e: Exception) {
+                        viewModel.onGoogleSignInError(e.localizedMessage ?: "Could not launch Google Sign-In.")
+                    }
+                },
+                onSignOut = viewModel::signOutGoogle,
+                onToggleAutoBackup = viewModel::toggleDriveAutoBackup,
+                onSyncAll = viewModel::backupAllDocumentsToDrive,
+                onRefreshFiles = viewModel::refreshDriveFiles,
+                onDownloadFile = viewModel::downloadDriveFileToLibrary,
+                onDismiss = { showGoogleDriveDialog = false },
             )
         }
     }

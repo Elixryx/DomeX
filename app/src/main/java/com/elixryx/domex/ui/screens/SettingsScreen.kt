@@ -22,25 +22,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +52,6 @@ import com.elixryx.domex.data.model.UserPreferences
 import com.elixryx.domex.ui.components.LimeFilterChip
 import com.elixryx.domex.ui.components.MonoMetaLabel
 import com.elixryx.domex.ui.components.SplitHeadline
-import com.elixryx.domex.ui.components.formatFileSize
 import com.elixryx.domex.ui.components.glassCardColor
 import com.elixryx.domex.ui.components.highlightTintBackground
 import com.elixryx.domex.ui.theme.colorSchemeFor
@@ -79,14 +71,10 @@ fun SettingsScreen(
     prefs: UserPreferences,
     isDefaultReader: Boolean,
     hasAllFilesAccess: Boolean,
-    googleAccountState: GoogleAccountState,
+    googleState: GoogleAccountState,
     onSetDefaultReader: () -> Unit,
     onRequestAllFilesAccess: () -> Unit,
-    onGoogleSignIn: () -> Unit,
-    onGoogleSignOut: () -> Unit,
-    onToggleDriveAutoBackup: (Boolean) -> Unit,
-    onBackupAllToDrive: () -> Unit,
-    onRestoreFromDrive: () -> Unit,
+    onOpenGoogleDrive: () -> Unit,
     onThemeChange: (ReadingTheme) -> Unit,
     onFontChange: (ReaderFont) -> Unit,
     onFontSizeChange: (Long) -> Unit,
@@ -408,138 +396,37 @@ fun SettingsScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (googleAccountState.driveConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudUpload,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
+                        Icon(
+                            imageVector = if (googleState.signedIn) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                            contentDescription = null,
+                            tint = if (googleState.signedIn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Google Drive Sync",
+                                style = MaterialTheme.typography.titleMedium,
                             )
-                            Column(Modifier.weight(1f)) {
-                                Text("Google Drive Storage", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = if (googleAccountState.signedIn) {
-                                        googleAccountState.email.ifBlank { googleAccountState.displayName }
-                                    } else {
-                                        "Optional: sign in with Google to safely store & back up documents in your own Google Drive space."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text(
+                                text = if (googleState.signedIn) {
+                                    "Connected as ${googleState.email ?: "Google account"} · ${googleState.remoteFiles.size} file(s) synced"
+                                } else {
+                                    "Sign in with Google to back up and download documents via Drive REST API v3."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-
-                        if (!googleAccountState.signedIn) {
-                            Button(
-                                onClick = onGoogleSignIn,
-                                shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_google_signin_button"),
-                            ) {
-                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Sign in with Google")
-                            }
-                        } else {
-                            if (googleAccountState.storageLimitBytes > 0L) {
-                                val pct = (googleAccountState.storageUsedBytes.toFloat() / googleAccountState.storageLimitBytes.toFloat()).coerceIn(0f, 1f)
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    MonoMetaLabel(
-                                        text = "DRIVE SPACE: ${formatFileSize(googleAccountState.storageUsedBytes)} / ${formatFileSize(googleAccountState.storageLimitBytes)}",
-                                        color = MaterialTheme.colorScheme.secondary,
-                                    )
-                                    LinearProgressIndicator(
-                                        progress = { pct },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(6.dp)),
-                                    )
-                                }
-                            }
-
-                            if (!googleAccountState.statusText.isNullOrBlank()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    if (googleAccountState.backupBusy) {
-                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                    }
-                                    Text(
-                                        text = googleAccountState.statusText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Auto-backup to Drive", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = "Saves new unencrypted documents inside \"DomeX Documents\"",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(
-                                    checked = googleAccountState.autoBackupEnabled,
-                                    onCheckedChange = onToggleDriveAutoBackup,
-                                    modifier = Modifier.testTag("drive_auto_backup_switch"),
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Button(
-                                    onClick = onBackupAllToDrive,
-                                    enabled = !googleAccountState.backupBusy,
-                                    shape = RoundedCornerShape(999.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("drive_backup_now_button"),
-                                ) {
-                                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Backup Now")
-                                }
-                                OutlinedButton(
-                                    onClick = onRestoreFromDrive,
-                                    enabled = !googleAccountState.backupBusy,
-                                    shape = RoundedCornerShape(999.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("drive_restore_button"),
-                                ) {
-                                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Restore")
-                                }
-                            }
-
-                            TextButton(
-                                onClick = onGoogleSignOut,
-                                modifier = Modifier
-                                    .align(Alignment.End)
-                                    .testTag("settings_google_signout_button"),
-                            ) {
-                                Icon(Icons.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Sign Out")
-                            }
+                        Button(
+                            onClick = onOpenGoogleDrive,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.testTag("settings_google_drive_button"),
+                        ) {
+                            Text(if (googleState.signedIn) "Manage" else "Connect")
                         }
                     }
                 }

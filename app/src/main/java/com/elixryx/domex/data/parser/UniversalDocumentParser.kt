@@ -72,7 +72,7 @@ object UniversalDocumentParser {
                         val stripper = com.tom_roush.pdfbox.text.PDFTextStripper().apply {
                             sortByPosition = true
                             startPage = 1
-                            endPage = pageCount.coerceAtMost(40)
+                            endPage = pageCount.coerceAtMost(150)
                         }
                         extractedByPdfBox = stripper.getText(pdDoc).orEmpty().trim()
                     }

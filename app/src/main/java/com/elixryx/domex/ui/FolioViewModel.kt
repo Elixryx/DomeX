@@ -1,18 +1,23 @@
 package com.elixryx.domex.ui
 
+import android.accounts.Account
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.elixryx.domex.data.ai.DocumentAiService
+import com.elixryx.domex.data.cloud.DriveFileItem
+import com.elixryx.domex.data.cloud.DriveResult
 import com.elixryx.domex.data.cloud.GoogleAccountState
-import com.elixryx.domex.data.cloud.GoogleAccountStore
 import com.elixryx.domex.data.cloud.GoogleDriveService
 import com.elixryx.domex.data.local.DeviceDocumentScanner
 import com.elixryx.domex.data.local.DiscoveredDeviceFile
 import com.elixryx.domex.data.local.DomeXRepository
 import com.elixryx.domex.data.local.LocalDocumentStore
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.elixryx.domex.data.model.Annotation
 import com.elixryx.domex.data.model.AnnotationKind
 import com.elixryx.domex.data.model.AutoLockTimeout
@@ -36,6 +41,10 @@ import com.elixryx.domex.data.tools.PdfToolkitEngine
 import com.elixryx.domex.data.tools.UnlockPdfResult
 import com.elixryx.domex.data.tts.TtsManager
 import com.elixryx.domex.data.tts.TtsState
+import com.elixryx.domex.ui.reader.FilteredPageScope
+import com.elixryx.domex.ui.reader.FilteredPdfQuality
+import com.elixryx.domex.ui.reader.SaveFilteredPdfRequest
+import com.elixryx.domex.ui.reader.ScanFilter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +103,7 @@ class FolioViewModel(
     private val aiService: DocumentAiService,
     val ttsManager: TtsManager,
     val securityManager: SecurityVaultManager,
+    val driveService: GoogleDriveService = GoogleDriveService(localStore.appContext),
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = repository.observePreferences()
@@ -158,19 +168,7 @@ class FolioViewModel(
     val scanStatusText: StateFlow<String?> = _scanStatusText.asStateFlow()
 
     val folderScanner: DeviceDocumentScanner = DeviceDocumentScanner(localStore.appContext)
-    val googleAccountStore: GoogleAccountStore = GoogleAccountStore(localStore.appContext)
     private var hasAutoScannedFolders = false
-    private var driveAccessToken: String? = null
-
-    private val _googleAccountState = MutableStateFlow(
-        GoogleAccountState(
-            signedIn = googleAccountStore.readEmail().isNotBlank(),
-            email = googleAccountStore.readEmail(),
-            displayName = googleAccountStore.readDisplayName(),
-            autoBackupEnabled = googleAccountStore.isAutoBackupEnabled(),
-        ),
-    )
-    val googleAccountState: StateFlow<GoogleAccountState> = _googleAccountState.asStateFlow()
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
@@ -181,6 +179,20 @@ class FolioViewModel(
     val compareDocB: StateFlow<ParsedDocument?> = _compareDocB.asStateFlow()
     private val _compareAiState = MutableStateFlow<AiTaskState>(AiTaskState.Idle)
     val compareAiState: StateFlow<AiTaskState> = _compareAiState.asStateFlow()
+
+    private val drivePrefs = localStore.appContext.getSharedPreferences("domex_drive_prefs", Context.MODE_PRIVATE)
+    private var activeGoogleAccount: Account? = null
+
+    private val _googleAccountState = MutableStateFlow(
+        GoogleAccountState(
+            autoBackup = drivePrefs.getBoolean(KEY_DRIVE_AUTO_BACKUP, false),
+            lastSyncedAtMs = drivePrefs.getLong(KEY_DRIVE_LAST_SYNC, 0L).takeIf { it > 0L },
+        )
+    )
+    val googleAccountState: StateFlow<GoogleAccountState> = _googleAccountState.asStateFlow()
+
+    private val _pendingDriveAuthIntent = MutableStateFlow<Intent?>(null)
+    val pendingDriveAuthIntent: StateFlow<Intent?> = _pendingDriveAuthIntent.asStateFlow()
 
     private var activeTempDecryptedFile: File? = null
     private var annotationsJob: Job? = null
@@ -199,6 +211,7 @@ class FolioViewModel(
                 _appLocked.value = true
             }
             pruneAutoScannedImages()
+            restoreGoogleSession()
         }
     }
 
@@ -679,25 +692,8 @@ class FolioViewModel(
             author = parsed.author,
         )
         val saved = repository.saveDocument(record)
-        val token = driveAccessToken
-        if (!parsed.encrypted && _googleAccountState.value.autoBackupEnabled && !token.isNullOrBlank()) {
-            viewModelScope.launch {
-                try {
-                    val folderId = GoogleDriveService.ensureDomeXFolder(token, googleAccountStore.readFolderId())
-                    googleAccountStore.saveFolderId(folderId)
-                    val driveId = GoogleDriveService.uploadFile(
-                        accessToken = token,
-                        folderId = folderId,
-                        file = file,
-                        displayName = saved.fileName.ifBlank { "${saved.title}.${saved.format.lowercase()}" },
-                        mimeType = saved.mimeType,
-                    )
-                    repository.updateDocumentFields(saved.id, driveFileId = driveId)
-                    refreshDriveQuotaQuietly(token)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Auto-backup skipped for ${saved.fileName}", e)
-                }
-            }
+        if (_googleAccountState.value.signedIn && _googleAccountState.value.autoBackup && !parsed.encrypted) {
+            uploadDocumentToDrive(saved, silent = true)
         }
         return parsed.encrypted
     }
@@ -949,264 +945,6 @@ class FolioViewModel(
 
     private fun docKey(fileName: String, sizeBytes: Long): String =
         "${fileName.lowercase()}|$sizeBytes"
-
-    // --- GOOGLE SIGN-IN & GOOGLE DRIVE CLOUD STORAGE ---
-    fun onGoogleSignedIn(email: String, displayName: String) {
-        googleAccountStore.saveAccount(email, displayName)
-        _googleAccountState.update {
-            it.copy(
-                signedIn = true,
-                email = email,
-                displayName = displayName.ifBlank { email.substringBefore('@') },
-                statusText = "Connected as $email",
-            )
-        }
-    }
-
-    fun onDriveAccessTokenReady(accessToken: String) {
-        driveAccessToken = accessToken
-        viewModelScope.launch {
-            _googleAccountState.update { it.copy(backupBusy = true, statusText = "Connecting to Google Drive…") }
-            try {
-                val quota = GoogleDriveService.fetchQuota(accessToken)
-                val folderId = GoogleDriveService.ensureDomeXFolder(accessToken, googleAccountStore.readFolderId())
-                googleAccountStore.saveFolderId(folderId)
-                val resolvedEmail = quota.email.ifBlank { _googleAccountState.value.email }
-                if (resolvedEmail.isNotBlank()) {
-                    googleAccountStore.saveAccount(resolvedEmail, _googleAccountState.value.displayName)
-                }
-                _googleAccountState.update {
-                    it.copy(
-                        signedIn = true,
-                        email = resolvedEmail,
-                        driveConnected = true,
-                        storageUsedBytes = quota.usedBytes,
-                        storageLimitBytes = quota.limitBytes,
-                        backupBusy = false,
-                        statusText = "Google Drive ready (DomeX Documents folder).",
-                    )
-                }
-                _statusMessage.value = "Google Drive connected! Your documents can be safely backed up."
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Google Drive connect failed", e)
-                _googleAccountState.update {
-                    it.copy(
-                        backupBusy = false,
-                        driveConnected = false,
-                        statusText = e.localizedMessage ?: "Could not connect to Google Drive.",
-                    )
-                }
-                _statusMessage.value = e.localizedMessage ?: "Could not connect to Google Drive."
-            }
-        }
-    }
-
-    fun signOutGoogle() {
-        driveAccessToken = null
-        googleAccountStore.clear()
-        _googleAccountState.value = GoogleAccountState()
-        _statusMessage.value = "Signed out of Google. All device documents remain safe."
-    }
-
-    fun toggleDriveAutoBackup(enabled: Boolean) {
-        googleAccountStore.setAutoBackupEnabled(enabled)
-        _googleAccountState.update { it.copy(autoBackupEnabled = enabled) }
-    }
-
-    fun hasDriveAccessToken(): Boolean = !driveAccessToken.isNullOrBlank()
-
-    fun backupSingleDocumentToDrive(record: DocumentRecord, onNeedAuth: () -> Unit) {
-        val token = driveAccessToken
-        if (token.isNullOrBlank()) {
-            onNeedAuth()
-            return
-        }
-        if (record.fileLocked || record.inVault) {
-            _statusMessage.value = "Unlock Vault/locked files before uploading to Google Drive."
-            return
-        }
-        viewModelScope.launch {
-            _googleAccountState.update { it.copy(backupBusy = true, statusText = "Uploading \"${record.title}\"…") }
-            try {
-                val file = localStore.getLocalFile(record.localFileName)
-                if (!file.exists()) {
-                    _statusMessage.value = "File could not be found on device."
-                    return@launch
-                }
-                val folderId = GoogleDriveService.ensureDomeXFolder(token, googleAccountStore.readFolderId())
-                googleAccountStore.saveFolderId(folderId)
-                val fileId = GoogleDriveService.uploadFile(
-                    accessToken = token,
-                    folderId = folderId,
-                    file = file,
-                    displayName = record.fileName.ifBlank { "${record.title}.${record.format.lowercase()}" },
-                    mimeType = record.mimeType,
-                )
-                repository.updateDocumentFields(
-                    record.id,
-                    driveFileId = fileId,
-                )
-                refreshDriveQuotaQuietly(token)
-                _statusMessage.value = "Backed up \"${record.title}\" to Google Drive."
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Drive single upload failed", e)
-                _statusMessage.value = e.localizedMessage ?: "Google Drive upload failed."
-            } finally {
-                _googleAccountState.update { it.copy(backupBusy = false, statusText = null) }
-            }
-        }
-    }
-
-    fun backupAllDocumentsToDrive(onNeedAuth: () -> Unit) {
-        val token = driveAccessToken
-        if (token.isNullOrBlank()) {
-            onNeedAuth()
-            return
-        }
-        viewModelScope.launch {
-            _googleAccountState.update { it.copy(backupBusy = true, statusText = "Preparing Google Drive backup…") }
-            try {
-                val folderId = GoogleDriveService.ensureDomeXFolder(token, googleAccountStore.readFolderId())
-                googleAccountStore.saveFolderId(folderId)
-
-                val docs = repository.observeDocuments().first()
-                    .filter { !it.inVault && !it.fileLocked && !it.isBackedUpToDrive }
-                if (docs.isEmpty()) {
-                    _statusMessage.value = "All eligible documents are already backed up to Google Drive."
-                    return@launch
-                }
-
-                var uploaded = 0
-                for ((idx, doc) in docs.withIndex()) {
-                    _googleAccountState.update {
-                        it.copy(statusText = "Backing up ${idx + 1} of ${docs.size} to Google Drive…")
-                    }
-                    val file = localStore.getLocalFile(doc.localFileName)
-                    if (!file.exists()) continue
-                    try {
-                        val fileId = GoogleDriveService.uploadFile(
-                            accessToken = token,
-                            folderId = folderId,
-                            file = file,
-                            displayName = doc.fileName.ifBlank { "${doc.title}.${doc.format.lowercase()}" },
-                            mimeType = doc.mimeType,
-                        )
-                        repository.updateDocumentFields(doc.id, driveFileId = fileId)
-                        uploaded++
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Skipped Drive upload for ${doc.fileName}", e)
-                    }
-                }
-                refreshDriveQuotaQuietly(token)
-                _statusMessage.value = "Backed up $uploaded document${if (uploaded == 1) "" else "s"} to Google Drive."
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Drive backup failed", e)
-                _statusMessage.value = e.localizedMessage ?: "Google Drive backup failed."
-            } finally {
-                _googleAccountState.update { it.copy(backupBusy = false, statusText = null) }
-            }
-        }
-    }
-
-    fun restoreFromGoogleDrive(onNeedAuth: () -> Unit) {
-        val token = driveAccessToken
-        if (token.isNullOrBlank()) {
-            onNeedAuth()
-            return
-        }
-        viewModelScope.launch {
-            _googleAccountState.update { it.copy(backupBusy = true, statusText = "Checking Google Drive backup…") }
-            try {
-                val folderId = GoogleDriveService.ensureDomeXFolder(token, googleAccountStore.readFolderId())
-                googleAccountStore.saveFolderId(folderId)
-                val remoteFiles = GoogleDriveService.listFilesInFolder(token, folderId)
-                val existingDocs = repository.observeDocuments().first()
-                val existingDriveIds = existingDocs.mapNotNull { it.driveFileId }.toSet()
-                val existingKeys = existingDocs.map { docKey(it.fileName, it.sizeBytes) }.toSet()
-
-                val toDownload = remoteFiles.filter { remote ->
-                    remote.id !in existingDriveIds && docKey(remote.name, remote.sizeBytes) !in existingKeys
-                }
-                if (toDownload.isEmpty()) {
-                    _statusMessage.value = "Your Library already has all files from Google Drive."
-                    return@launch
-                }
-
-                var restored = 0
-                for ((idx, remote) in toDownload.withIndex()) {
-                    _googleAccountState.update {
-                        it.copy(statusText = "Restoring ${idx + 1} of ${toDownload.size} from Drive…")
-                    }
-                    try {
-                        val ext = remote.name.substringAfterLast('.', "bin")
-                        val (localName, destFile) = localStore.createOutputFile(ext)
-                        GoogleDriveService.downloadFile(token, remote.id, destFile)
-                        val parsed = UniversalDocumentParser.parseFile(
-                            file = destFile,
-                            displayTitle = remote.name.substringBeforeLast('.').replace('_', ' ').replace('-', ' '),
-                            originalFileName = remote.name,
-                            mimeType = remote.mimeType,
-                        )
-                        repository.saveDocument(
-                            DocumentRecord(
-                                title = parsed.title,
-                                fileName = remote.name,
-                                format = parsed.format.name,
-                                mimeType = remote.mimeType,
-                                sizeBytes = if (remote.sizeBytes > 0L) remote.sizeBytes else destFile.length(),
-                                pageCount = parsed.pageCount.toLong(),
-                                sectionCount = parsed.sections.size.toLong(),
-                                wordCount = parsed.wordCount.toLong(),
-                                localFileName = localName,
-                                folderName = "Google Drive",
-                                folderPath = "Google Drive / ${GoogleDriveService.DOMEX_FOLDER_NAME}",
-                                driveFileId = remote.id,
-                                storageSource = "DRIVE",
-                                excerpt = parsed.fullPlainText.take(220).replace('\n', ' ').trim().ifBlank { null },
-                                author = parsed.author,
-                            ),
-                        )
-                        restored++
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Could not restore ${remote.name}", e)
-                    }
-                }
-                refreshDriveQuotaQuietly(token)
-                _statusMessage.value = "Restored $restored document${if (restored == 1) "" else "s"} from Google Drive."
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Drive restore failed", e)
-                _statusMessage.value = e.localizedMessage ?: "Google Drive restore failed."
-            } finally {
-                _googleAccountState.update { it.copy(backupBusy = false, statusText = null) }
-            }
-        }
-    }
-
-    private suspend fun refreshDriveQuotaQuietly(token: String) {
-        try {
-            val quota = GoogleDriveService.fetchQuota(token)
-            _googleAccountState.update {
-                it.copy(
-                    storageUsedBytes = quota.usedBytes,
-                    storageLimitBytes = quota.limitBytes,
-                )
-            }
-        } catch (_: Exception) {
-            // Keep previously fetched quota values on transient error
-        }
-    }
 
     fun importAndOpenDocument(uri: Uri, onOpened: (DocumentRecord) -> Unit) {
         viewModelScope.launch {
@@ -1713,6 +1451,167 @@ class FolioViewModel(
         }
     }
 
+    /**
+     * Enhances 1 or more selected images using the chosen filter (e.g., Magic Color Pro)
+     * and bundles every page into ONE single PDF file.
+     */
+    fun runImagesToFilteredPdf(
+        uris: List<Uri>,
+        fileName: String,
+        filter: ScanFilter,
+        strength: Float,
+        rotationDegrees: Int,
+        quality: FilteredPdfQuality,
+        exportToDevice: Boolean,
+        onExportReady: (File, String) -> Unit = { _, _ -> },
+    ) {
+        if (uris.isEmpty()) return
+        val safeFileName = fileName.trim().ifBlank { "DomeX_Scan.pdf" }.let {
+            if (it.lowercase().endsWith(".pdf")) it else "$it.pdf"
+        }
+        val title = safeFileName.substringBeforeLast('.').replace('_', ' ').trim().ifBlank { "DomeX Scan" }
+        viewModelScope.launch {
+            _busyTask.value = "Preparing ${uris.size} page(s) with ${filter.label}…"
+            val temps = mutableListOf<File>()
+            try {
+                uris.forEach { uri ->
+                    temps.add(localStore.copyUriToTemp(uri, "img"))
+                }
+                val (localName, outFile) = if (exportToDevice) {
+                    "" to localStore.createTempDecryptedFile("pdf")
+                } else {
+                    localStore.createOutputFile("pdf")
+                }
+                val pages = PdfToolkitEngine.imagesToFilteredPdf(
+                    imageFiles = temps,
+                    filterMode = filter.mode,
+                    strength = strength,
+                    rotateDegrees = rotationDegrees,
+                    targetWidth = quality.targetWidth,
+                    jpegQuality = quality.jpegQuality,
+                    outFile = outFile,
+                    onProgress = { done, total ->
+                        _busyTask.value = "Enhancing page $done of $total (${filter.label})…"
+                    },
+                )
+                if (exportToDevice) {
+                    _statusMessage.value = "Filtered PDF ($pages page${if (pages == 1) "" else "s"}) ready — pick save location."
+                    onExportReady(outFile, safeFileName)
+                } else {
+                    registerToolkitPdfOutput(
+                        title = title,
+                        fileName = safeFileName,
+                        localFileName = localName,
+                        file = outFile,
+                        note = "Saved $pages page(s) with ${filter.label} into one PDF.",
+                    )
+                    _statusMessage.value = "Saved \"$safeFileName\" ($pages page${if (pages == 1) "" else "s"}) to Library."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Filtered images-to-PDF failed", e)
+                _statusMessage.value = e.localizedMessage ?: "Could not save filtered PDF."
+            } finally {
+                temps.forEach { it.delete() }
+                _busyTask.value = null
+            }
+        }
+    }
+
+    /**
+     * Saves the currently open PDF or scanned image from the Reader with the real pixel-level
+     * filter (e.g., Magic Color Pro), intensity, and rotation baked into ONE crisp PDF file.
+     */
+    fun saveFilteredReaderPdf(
+        request: SaveFilteredPdfRequest,
+        onExportReady: (File, String) -> Unit,
+        onDone: () -> Unit,
+    ) {
+        val state = _readerState.value
+        val rec = state.record ?: return onDone()
+        val parsed = state.parsed ?: return onDone()
+        val sourceFile = state.activeReadFilePath?.let { File(it) } ?: localStore.getLocalFile(rec.localFileName)
+        if (!sourceFile.exists()) {
+            _statusMessage.value = "Source document file not found."
+            onDone()
+            return
+        }
+        val safeFileName = request.fileName.trim().ifBlank { "${rec.title}_filtered.pdf" }.let {
+            if (it.lowercase().endsWith(".pdf")) it else "$it.pdf"
+        }
+        val savedTitle = safeFileName.substringBeforeLast('.').replace('_', ' ').trim().ifBlank { rec.title }
+
+        viewModelScope.launch {
+            _busyTask.value = "Enhancing with ${request.filter.label}…"
+            try {
+                val (localName, outFile) = if (request.exportToDevice) {
+                    "" to localStore.createTempDecryptedFile("pdf")
+                } else {
+                    localStore.createOutputFile("pdf")
+                }
+
+                val pagesWritten = if (parsed.format == DocumentFormat.PDF) {
+                    val total = parsed.pageCount.coerceAtLeast(1)
+                    val indices = when (request.pageScope) {
+                        FilteredPageScope.ALL -> (0 until total).toList()
+                        FilteredPageScope.CURRENT -> listOf(state.currentPdfPage.coerceIn(0, total - 1))
+                        FilteredPageScope.RANGE -> PdfToolkitEngine.parsePageIndices(request.pageRangeSpec, total)
+                    }
+                    PdfToolkitEngine.saveFilteredPdf(
+                        source = sourceFile,
+                        pageIndices = indices,
+                        filterMode = request.filter.mode,
+                        strength = request.strength,
+                        rotateDegrees = request.rotationDegrees,
+                        targetWidth = request.quality.targetWidth,
+                        jpegQuality = request.quality.jpegQuality,
+                        outFile = outFile,
+                        onProgress = { done, totalCount ->
+                            _busyTask.value = "Enhancing page $done of $totalCount (${request.filter.label})…"
+                        },
+                    )
+                } else {
+                    PdfToolkitEngine.imagesToFilteredPdf(
+                        imageFiles = listOf(sourceFile),
+                        filterMode = request.filter.mode,
+                        strength = request.strength,
+                        rotateDegrees = request.rotationDegrees,
+                        targetWidth = request.quality.targetWidth,
+                        jpegQuality = request.quality.jpegQuality,
+                        outFile = outFile,
+                        onProgress = { _, _ ->
+                            _busyTask.value = "Enhancing scan (${request.filter.label})…"
+                        },
+                    )
+                }
+
+                if (request.exportToDevice) {
+                    _statusMessage.value = "Filtered PDF ($pagesWritten page${if (pagesWritten == 1) "" else "s"}) ready — choose where to save."
+                    onExportReady(outFile, safeFileName)
+                } else {
+                    registerToolkitPdfOutput(
+                        title = savedTitle,
+                        fileName = safeFileName,
+                        localFileName = localName,
+                        file = outFile,
+                        note = "Saved $pagesWritten page(s) with ${request.filter.label} filter.",
+                        sourceDocId = rec.id,
+                    )
+                    _statusMessage.value = "Saved \"$safeFileName\" ($pagesWritten page${if (pagesWritten == 1) "" else "s"}) to Library."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Save filtered PDF failed", e)
+                _statusMessage.value = e.localizedMessage ?: "Failed to save filtered PDF."
+            } finally {
+                _busyTask.value = null
+                onDone()
+            }
+        }
+    }
+
     fun runConvertDocToPdf(doc: DocumentRecord) {
         viewModelScope.launch {
             _busyTask.value = "Converting ${doc.format} → PDF…"
@@ -2184,9 +2083,378 @@ class FolioViewModel(
         }
     }
 
+    // --- GOOGLE DRIVE REST API v3 ---
+    private fun restoreGoogleSession() {
+        val lastAccount = driveService.getLastSignedInAccount()
+        if (lastAccount != null && lastAccount.account != null && driveService.hasDriveScope(lastAccount)) {
+            activeGoogleAccount = lastAccount.account
+            _googleAccountState.update {
+                it.copy(
+                    signedIn = true,
+                    email = lastAccount.email,
+                    displayName = lastAccount.displayName,
+                    errorText = null,
+                )
+            }
+        }
+    }
+
+    fun clearPendingDriveAuthIntent() {
+        _pendingDriveAuthIntent.value = null
+    }
+
+    fun onGoogleSignInSuccess(account: GoogleSignInAccount) {
+        val androidAccount = account.account
+        if (androidAccount == null) {
+            onGoogleSignInError("Google account details were incomplete. Please try again.")
+            return
+        }
+        activeGoogleAccount = androidAccount
+        _googleAccountState.update {
+            it.copy(
+                signedIn = true,
+                email = account.email,
+                displayName = account.displayName,
+                statusText = "Connected to Google Drive.",
+                errorText = null,
+            )
+        }
+        _statusMessage.value = "Signed in as ${account.email ?: account.displayName ?: "Google user"}."
+        refreshDriveFiles()
+    }
+
+    fun onGoogleSignInError(message: String) {
+        _googleAccountState.update {
+            it.copy(
+                backupBusy = false,
+                listBusy = false,
+                errorText = message,
+            )
+        }
+        _statusMessage.value = message
+    }
+
+    fun signOutGoogle() {
+        driveService.buildSignInClient().signOut().addOnCompleteListener {
+            activeGoogleAccount = null
+            drivePrefs.edit()
+                .putBoolean(KEY_DRIVE_AUTO_BACKUP, false)
+                .remove(KEY_DRIVE_LAST_SYNC)
+                .apply()
+            _googleAccountState.value = GoogleAccountState()
+            _statusMessage.value = "Signed out of Google Drive."
+        }
+    }
+
+    fun toggleDriveAutoBackup(enabled: Boolean) {
+        drivePrefs.edit().putBoolean(KEY_DRIVE_AUTO_BACKUP, enabled).apply()
+        _googleAccountState.update { it.copy(autoBackup = enabled) }
+    }
+
+    private fun requireActiveDriveAccount(): Account? {
+        val current = activeGoogleAccount
+        if (current != null) return current
+        val last = driveService.getLastSignedInAccount()
+        if (last?.account != null && driveService.hasDriveScope(last)) {
+            activeGoogleAccount = last.account
+            return last.account
+        }
+        _googleAccountState.update {
+            it.copy(
+                signedIn = false,
+                errorText = "Please sign in with Google to use Drive sync.",
+            )
+        }
+        return null
+    }
+
+    fun refreshDriveFiles() {
+        val account = requireActiveDriveAccount() ?: return
+        if (_googleAccountState.value.listBusy) return
+        viewModelScope.launch {
+            _googleAccountState.update { it.copy(listBusy = true, errorText = null) }
+            when (val res = driveService.listAppFiles(account)) {
+                is DriveResult.Success -> {
+                    _googleAccountState.update {
+                        it.copy(
+                            listBusy = false,
+                            remoteFiles = res.data,
+                            statusText = if (res.data.isEmpty()) "Drive folder is empty." else "${res.data.size} file(s) in Google Drive.",
+                        )
+                    }
+                    when (val quotaRes = driveService.fetchStorageQuota(account)) {
+                        is DriveResult.Success -> _googleAccountState.update {
+                            it.copy(
+                                storageUsedBytes = quotaRes.data.usedBytes,
+                                storageLimitBytes = quotaRes.data.limitBytes,
+                            )
+                        }
+                        else -> Unit
+                    }
+                }
+                is DriveResult.NeedsPermission -> {
+                    _googleAccountState.update {
+                        it.copy(listBusy = false, errorText = "Grant Google Drive permission to continue.")
+                    }
+                    _pendingDriveAuthIntent.value = res.intent
+                }
+                is DriveResult.Error -> {
+                    _googleAccountState.update { it.copy(listBusy = false, errorText = res.message) }
+                }
+            }
+        }
+    }
+
+    fun uploadDocumentToDrive(record: DocumentRecord, silent: Boolean = false) {
+        val account = requireActiveDriveAccount() ?: run {
+            if (!silent) _statusMessage.value = "Sign in to Google Drive first."
+            return
+        }
+        if (record.inVault || record.fileLocked) {
+            if (!silent) _statusMessage.value = "Unlock or restore this document before uploading to Drive."
+            return
+        }
+        viewModelScope.launch {
+            val file = localStore.getLocalFile(record.localFileName)
+            if (!file.exists()) {
+                val msg = "Source file for \"${record.title}\" is missing on device."
+                _googleAccountState.update { it.copy(errorText = msg) }
+                if (!silent) _statusMessage.value = msg
+                return@launch
+            }
+            _googleAccountState.update {
+                it.copy(
+                    backupBusy = true,
+                    statusText = "Uploading \"${record.title}\"…",
+                    errorText = null,
+                )
+            }
+            when (
+                val res = driveService.uploadFile(
+                    account = account,
+                    localFile = file,
+                    fileName = record.fileName.ifBlank { "${record.title}.pdf" },
+                    mimeType = record.mimeType,
+                    existingDriveFileId = record.driveFileId,
+                )
+            ) {
+                is DriveResult.Success -> {
+                    val now = System.currentTimeMillis()
+                    repository.updateDocumentFields(
+                        docId = record.id,
+                        driveFileId = res.data.id,
+                        storageSource = record.storageSource,
+                    )
+                    drivePrefs.edit().putLong(KEY_DRIVE_LAST_SYNC, now).apply()
+                    _googleAccountState.update { state ->
+                        val updatedList = (listOf(res.data) + state.remoteFiles.filterNot { f -> f.id == res.data.id })
+                            .sortedByDescending { f -> f.modifiedTimeMs }
+                        state.copy(
+                            backupBusy = false,
+                            remoteFiles = updatedList,
+                            lastSyncedAtMs = now,
+                            statusText = "Uploaded \"${record.title}\" to Google Drive.",
+                            errorText = null,
+                        )
+                    }
+                    if (!silent) _statusMessage.value = "Uploaded \"${record.title}\" to Google Drive."
+                }
+                is DriveResult.NeedsPermission -> {
+                    _googleAccountState.update {
+                        it.copy(backupBusy = false, errorText = "Grant Google Drive permission to upload.")
+                    }
+                    _pendingDriveAuthIntent.value = res.intent
+                }
+                is DriveResult.Error -> {
+                    _googleAccountState.update { it.copy(backupBusy = false, errorText = res.message) }
+                    if (!silent) _statusMessage.value = res.message
+                }
+            }
+        }
+    }
+
+    fun backupAllDocumentsToDrive() {
+        val account = requireActiveDriveAccount() ?: return
+        if (_googleAccountState.value.backupBusy) return
+        viewModelScope.launch {
+            val docs = repository.observeDocuments().first()
+                .filter { !it.inVault && !it.fileLocked && it.formatEnum != DocumentFormat.IMAGE }
+            if (docs.isEmpty()) {
+                _googleAccountState.update { it.copy(statusText = "No eligible documents to upload.") }
+                return@launch
+            }
+            val pending = docs.filter { !it.isBackedUpToDrive }.ifEmpty { docs }
+            _googleAccountState.update {
+                it.copy(backupBusy = true, errorText = null, statusText = "Syncing ${pending.size} file(s)…")
+            }
+            var uploaded = 0
+            var failed = 0
+            var lastError: String? = null
+            for ((index, rec) in pending.withIndex()) {
+                val file = localStore.getLocalFile(rec.localFileName)
+                if (!file.exists()) {
+                    failed++
+                    continue
+                }
+                _googleAccountState.update {
+                    it.copy(statusText = "Uploading ${index + 1} of ${pending.size}: ${rec.title}")
+                }
+                when (
+                    val res = driveService.uploadFile(
+                        account = account,
+                        localFile = file,
+                        fileName = rec.fileName.ifBlank { "${rec.title}.pdf" },
+                        mimeType = rec.mimeType,
+                        existingDriveFileId = rec.driveFileId,
+                    )
+                ) {
+                    is DriveResult.Success -> {
+                        repository.updateDocumentFields(docId = rec.id, driveFileId = res.data.id)
+                        uploaded++
+                    }
+                    is DriveResult.NeedsPermission -> {
+                        _googleAccountState.update {
+                            it.copy(backupBusy = false, errorText = "Grant Google Drive permission to sync.")
+                        }
+                        _pendingDriveAuthIntent.value = res.intent
+                        return@launch
+                    }
+                    is DriveResult.Error -> {
+                        failed++
+                        lastError = res.message
+                    }
+                }
+            }
+            val now = System.currentTimeMillis()
+            if (uploaded > 0) drivePrefs.edit().putLong(KEY_DRIVE_LAST_SYNC, now).apply()
+            val summary = when {
+                uploaded > 0 && failed == 0 -> "Synced $uploaded document${if (uploaded == 1) "" else "s"} to Google Drive."
+                uploaded > 0 -> "Synced $uploaded, failed $failed (${lastError ?: "check connection"})."
+                else -> lastError ?: "Sync failed."
+            }
+            _googleAccountState.update {
+                it.copy(
+                    backupBusy = false,
+                    lastSyncedAtMs = if (uploaded > 0) now else it.lastSyncedAtMs,
+                    statusText = if (uploaded > 0) summary else null,
+                    errorText = if (failed > 0) summary else null,
+                )
+            }
+            _statusMessage.value = summary
+            refreshDriveFiles()
+        }
+    }
+
+    fun downloadDriveFileToLibrary(item: DriveFileItem) {
+        val account = requireActiveDriveAccount() ?: return
+        if (_googleAccountState.value.downloadingFileId != null) return
+        viewModelScope.launch {
+            _googleAccountState.update {
+                it.copy(
+                    downloadingFileId = item.id,
+                    statusText = "Downloading \"${item.name}\"…",
+                    errorText = null,
+                )
+            }
+            val ext = item.name.substringAfterLast('.', "").lowercase()
+                .filter { it.isLetterOrDigit() }
+                .ifBlank { mimeToExtension(item.mimeType) }
+            val (localFileName, destFile) = localStore.createOutputFile(ext)
+            when (val res = driveService.downloadFile(account, item.id, destFile)) {
+                is DriveResult.Success -> {
+                    try {
+                        val parsed = UniversalDocumentParser.parseFile(
+                            file = destFile,
+                            displayTitle = item.name.substringBeforeLast('.').replace('_', ' ').replace('-', ' ').ifBlank { item.name },
+                            originalFileName = item.name,
+                            mimeType = item.mimeType,
+                        )
+                        val folder = when (parsed.format) {
+                            DocumentFormat.PDF -> "PDFs"
+                            DocumentFormat.DOCX, DocumentFormat.DOC, DocumentFormat.ODT,
+                            DocumentFormat.XLSX, DocumentFormat.PPTX -> "Office"
+                            DocumentFormat.IMAGE -> "Scans"
+                            else -> "Drive"
+                        }
+                        val existing = repository.observeDocuments().first().firstOrNull { it.driveFileId == item.id }
+                        val record = DocumentRecord(
+                            id = existing?.id ?: java.util.UUID.randomUUID().toString(),
+                            title = parsed.title,
+                            fileName = item.name,
+                            format = parsed.format.name,
+                            mimeType = item.mimeType,
+                            sizeBytes = destFile.length(),
+                            pageCount = parsed.pageCount.toLong(),
+                            sectionCount = parsed.sections.size.toLong(),
+                            wordCount = parsed.wordCount.toLong(),
+                            localFileName = localFileName,
+                            favorite = existing?.favorite ?: false,
+                            encrypted = parsed.encrypted,
+                            folderName = existing?.folderName ?: folder,
+                            driveFileId = item.id,
+                            storageSource = "DRIVE",
+                            excerpt = parsed.fullPlainText.take(260).replace('\n', ' ').trim().ifBlank { null },
+                            author = parsed.author,
+                        )
+                        if (existing != null && !localStore.isExternalPath(existing.localFileName)) {
+                            localStore.deleteLocalFile(existing.localFileName)
+                        }
+                        repository.saveDocument(record)
+                        _googleAccountState.update {
+                            it.copy(
+                                downloadingFileId = null,
+                                statusText = "Downloaded \"${item.name}\" to Library.",
+                                errorText = null,
+                            )
+                        }
+                        _statusMessage.value = "Downloaded \"${item.name}\" to Library."
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        destFile.delete()
+                        val msg = e.localizedMessage ?: "Downloaded file could not be imported."
+                        _googleAccountState.update { it.copy(downloadingFileId = null, errorText = msg) }
+                        _statusMessage.value = msg
+                    }
+                }
+                is DriveResult.NeedsPermission -> {
+                    destFile.delete()
+                    _googleAccountState.update {
+                        it.copy(downloadingFileId = null, errorText = "Grant Google Drive permission to download.")
+                    }
+                    _pendingDriveAuthIntent.value = res.intent
+                }
+                is DriveResult.Error -> {
+                    destFile.delete()
+                    _googleAccountState.update { it.copy(downloadingFileId = null, errorText = res.message) }
+                    _statusMessage.value = res.message
+                }
+            }
+        }
+    }
+
+    private fun mimeToExtension(mimeType: String): String = when (mimeType.lowercase()) {
+        "application/pdf" -> "pdf"
+        "text/plain" -> "txt"
+        "text/markdown" -> "md"
+        "text/csv" -> "csv"
+        "application/json" -> "json"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "pptx"
+        "image/jpeg" -> "jpg"
+        "image/png" -> "png"
+        else -> "pdf"
+    }
+
     override fun onCleared() {
         super.onCleared()
         ttsManager.release()
         localStore.wipeTempFiles()
+    }
+
+    companion object {
+        private const val KEY_DRIVE_AUTO_BACKUP = "drive_auto_backup"
+        private const val KEY_DRIVE_LAST_SYNC = "drive_last_sync_ms"
     }
 }

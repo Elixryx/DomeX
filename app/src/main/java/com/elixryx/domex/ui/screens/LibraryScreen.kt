@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DocumentScanner
@@ -76,7 +77,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.elixryx.domex.data.cloud.GoogleAccountState
 import com.elixryx.domex.data.model.DocumentFormat
 import com.elixryx.domex.data.model.DocumentRecord
 import com.elixryx.domex.data.model.UiState
@@ -125,13 +125,11 @@ fun LibraryScreen(
     scanningFolders: Boolean,
     scanStatusText: String?,
     hasSavedFolder: Boolean,
-    googleAccountState: GoogleAccountState,
     hasPinSet: Boolean,
     vaultCount: Int,
+    driveSignedIn: Boolean,
     onImportDocs: () -> Unit,
     onRequestFolderAccess: () -> Unit,
-    onOpenGoogleDrive: () -> Unit,
-    onBackupDocToDrive: (DocumentRecord) -> Unit,
     onScanImageOcr: () -> Unit,
     onOpenDocument: (DocumentRecord) -> Unit,
     onUnlockAndOpenDocument: (DocumentRecord, String) -> Unit,
@@ -139,6 +137,8 @@ fun LibraryScreen(
     onToggleFavorite: (DocumentRecord) -> Unit,
     onLockDocument: (DocumentRecord, String) -> Unit,
     onMoveToVault: (DocumentRecord) -> Unit,
+    onUploadToDrive: (DocumentRecord) -> Unit,
+    onOpenGoogleDrive: () -> Unit,
     onDeleteDocument: (DocumentRecord) -> Unit,
     onPanicLock: () -> Unit,
     onOpenSecurityTab: () -> Unit,
@@ -244,20 +244,6 @@ fun LibraryScreen(
                             text = "${visibleDocs.size} DOC${if (visibleDocs.size == 1) "" else "S"} · ${detectedFolders.size} FOLDER${if (detectedFolders.size == 1) "" else "S"}",
                         )
                     }
-                    IconButton(
-                        onClick = onOpenGoogleDrive,
-                        modifier = Modifier.testTag("home_google_drive_button"),
-                    ) {
-                        Icon(
-                            imageVector = if (googleAccountState.driveConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudUpload,
-                            contentDescription = "Google Drive backup",
-                            tint = if (googleAccountState.driveConnected) {
-                                MaterialTheme.colorScheme.secondary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
                     GlassPillButton(
                         label = if (hasSavedFolder) "Sync" else "Folder",
                         icon = if (hasSavedFolder) Icons.Rounded.Sync else Icons.Rounded.FolderOpen,
@@ -265,6 +251,16 @@ fun LibraryScreen(
                         onClick = onRequestFolderAccess,
                         modifier = Modifier.testTag("home_scan_folder_button"),
                     )
+                    IconButton(
+                        onClick = onOpenGoogleDrive,
+                        modifier = Modifier.testTag("home_google_drive_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (driveSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.CloudQueue,
+                            contentDescription = "Google Drive Sync",
+                            tint = if (driveSignedIn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (vaultCount > 0) {
                         GlassPillButton(
                             label = "$vaultCount",
@@ -458,7 +454,7 @@ fun LibraryScreen(
                 if (detectedFolders.size > 1) {
                     item(key = "folders_strip") {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MonoMetaLabel(text = "DEVICE & CLOUD FOLDERS")
+                            MonoMetaLabel(text = "DEVICE FOLDERS")
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -608,7 +604,7 @@ fun LibraryScreen(
                                         onToggleFavorite = { onToggleFavorite(doc) },
                                         onRequestLock = { docToLock = doc },
                                         onMoveToVault = { onMoveToVault(doc) },
-                                        onBackupToDrive = { onBackupDocToDrive(doc) },
+                                        onUploadToDrive = { onUploadToDrive(doc) },
                                         onDelete = { onDeleteDocument(doc) },
                                         modifier = Modifier.animateItem(),
                                     )
@@ -649,7 +645,7 @@ fun LibraryScreen(
                                     onToggleFavorite = { onToggleFavorite(doc) },
                                     onRequestLock = { docToLock = doc },
                                     onMoveToVault = { onMoveToVault(doc) },
-                                    onBackupToDrive = { onBackupDocToDrive(doc) },
+                                    onUploadToDrive = { onUploadToDrive(doc) },
                                     onDelete = { onDeleteDocument(doc) },
                                     modifier = Modifier.animateItem(),
                                 )
@@ -743,7 +739,7 @@ private fun FolderChipCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                imageVector = if (name == "Google Drive") Icons.Rounded.CloudDone else Icons.Rounded.Folder,
+                imageVector = Icons.Rounded.Folder,
                 contentDescription = name,
                 tint = if (selected) OnHomeRustAccent else HomeRustAccent,
                 modifier = Modifier.size(18.dp),
@@ -845,7 +841,7 @@ private fun SimpleDocumentCard(
     onToggleFavorite: () -> Unit,
     onRequestLock: () -> Unit,
     onMoveToVault: () -> Unit,
-    onBackupToDrive: () -> Unit,
+    onUploadToDrive: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -892,14 +888,6 @@ private fun SimpleDocumentCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     FormatBadge(doc.formatEnum)
-                    if (doc.isBackedUpToDrive) {
-                        Icon(
-                            Icons.Rounded.CloudDone,
-                            contentDescription = "Backed up to Google Drive",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
                     if (doc.fileLocked || doc.encrypted) {
                         Icon(
                             Icons.Rounded.Lock,
@@ -912,6 +900,14 @@ private fun SimpleDocumentCard(
                         Icon(
                             Icons.Rounded.AutoAwesome,
                             contentDescription = "AI summary ready",
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    if (doc.isBackedUpToDrive) {
+                        Icon(
+                            Icons.Rounded.CloudDone,
+                            contentDescription = "Backed up to Google Drive",
                             tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(13.dp),
                         )
@@ -964,19 +960,6 @@ private fun SimpleDocumentCard(
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     if (!doc.fileLocked) {
                         DropdownMenuItem(
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (doc.isBackedUpToDrive) Icons.Rounded.CloudDone else Icons.Rounded.CloudUpload,
-                                    contentDescription = null,
-                                )
-                            },
-                            text = { Text(if (doc.isBackedUpToDrive) "Backed up to Drive" else "Save to Google Drive") },
-                            onClick = {
-                                menuOpen = false
-                                onBackupToDrive()
-                            },
-                        )
-                        DropdownMenuItem(
                             leadingIcon = { Icon(Icons.Rounded.EnhancedEncryption, null) },
                             text = { Text("Lock with Password") },
                             onClick = {
@@ -990,6 +973,14 @@ private fun SimpleDocumentCard(
                             onClick = {
                                 menuOpen = false
                                 onMoveToVault()
+                            },
+                        )
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Rounded.CloudUpload, null) },
+                            text = { Text(if (doc.isBackedUpToDrive) "Sync to Google Drive" else "Upload to Google Drive") },
+                            onClick = {
+                                menuOpen = false
+                                onUploadToDrive()
                             },
                         )
                     }
