@@ -19,6 +19,15 @@ Get the latest official APK from the **[Releases Page](../../releases/latest)**.
 
 ---
 
+## ✨ What's New in v1.4.0
+
+- ☁️ **Google Drive Sync & Backup** — Upload, sync, and download documents using the official Drive REST API v3 with the least-privilege `drive.file` scope.
+- 🪄 **Magic Pro Filter & Save Filtered PDF** — Enhanced tone curve, shadow removal, and export filtered pages into a single PDF.
+- 📄 **Large PDF Support** — Raised PDFBox text extraction limit from 40 pages to 150 pages.
+- 🧹 **Cleaner Structure** — Magic Pro Studio separated into its own independent project folder.
+
+---
+
 ## 📸 Screenshots
 
 | Home & Auto-Import | Google Drive Sync | Reader View |
@@ -164,12 +173,12 @@ See the [LICENSE](LICENSE) file for full details.
 
 ---
 
-## 👨‍💻 Developer
+## 📬 Contact & Support
 
-**Elixryx**  
-Cross-Platform App Developer (Android & iOS)  
-GitHub: [@Elixryx](https://github.com/Elixryx)  
-Website: [elixryx.github.io/DomeX](https://elixryx.github.io/DomeX/)
+- **Support Email:** [elixryx07@mail4.uk](mailto:elixryx07@mail4.uk)
+- **Personal / Backup Email:** [Elixry@proton.me](mailto:Elixry@proton.me)
+- **GitHub:** [@Elixryx](https://github.com/Elixryx)
+- **Website:** [elixryx.github.io/DomeX](https://elixryx.github.io/DomeX/)
 
 ---
 
